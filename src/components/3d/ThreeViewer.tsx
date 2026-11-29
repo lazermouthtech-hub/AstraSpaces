@@ -187,6 +187,14 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const reqIdRef = useRef<number | null>(null);
 
+  // Initial canvas loading state: show animated 10Apples logo until the 3D house renders
+  const [isCanvasReady, setIsCanvasReady] = useState(false);
+  const [showLogoLoader, setShowLogoLoader] = useState(true);
+  const [logoLoadError, setLogoLoadError] = useState(false);
+  const canvasMountTimeRef = useRef<number>(0);
+  const firstFrameReadyRef = useRef<boolean>(false);
+  const revealTimeoutRef = useRef<number | null>(null);
+
   // Target camera positions for smooth interpolation
   const targetCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(8, 5, 8));
   const targetLookAtRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 1.2, 0));
@@ -428,6 +436,9 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
+    canvasMountTimeRef.current = performance.now();
+    firstFrameReadyRef.current = false;
+
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
 
@@ -629,6 +640,18 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       controls.update();
 
       renderer.render(scene, camera);
+
+      if (!firstFrameReadyRef.current && homeModelRef.current) {
+        firstFrameReadyRef.current = true;
+        const elapsed = performance.now() - canvasMountTimeRef.current;
+        const remainingDelay = Math.max(0, 850 - elapsed);
+        if (revealTimeoutRef.current !== null) {
+          window.clearTimeout(revealTimeoutRef.current);
+        }
+        revealTimeoutRef.current = window.setTimeout(() => {
+          setIsCanvasReady(true);
+        }, remainingDelay);
+      }
     };
     animate();
 
@@ -742,7 +765,19 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     canvas.addEventListener('pointerup', handlePointerUp);
     canvas.addEventListener('wheel', handleWheel, { passive: false });
 
+    const safetyRevealTimer = window.setTimeout(() => {
+      if (!firstFrameReadyRef.current) {
+        firstFrameReadyRef.current = true;
+        setIsCanvasReady(true);
+      }
+    }, 4500);
+
     return () => {
+      window.clearTimeout(safetyRevealTimer);
+      if (revealTimeoutRef.current !== null) {
+        window.clearTimeout(revealTimeoutRef.current);
+        revealTimeoutRef.current = null;
+      }
       cancelAnimationFrame(initialResizeRaf);
       if (reqIdRef.current) cancelAnimationFrame(reqIdRef.current);
       resizeObserver.disconnect();
@@ -758,6 +793,15 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       homeModelRef.current = null;
     };
   }, []);
+
+  // Unmount loading overlay cleanly after its fade-out transition completes
+  useEffect(() => {
+    if (!isCanvasReady) return;
+    const unmountTimer = window.setTimeout(() => {
+      setShowLogoLoader(false);
+    }, 520);
+    return () => window.clearTimeout(unmountTimer);
+  }, [isCanvasReady]);
 
   // Configure OrbitControls tuning dynamically for close-pivot 360 interior look vs exterior orbit
   useEffect(() => {
@@ -1017,8 +1061,80 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       {/* Three.js Canvas */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 z-0 w-full h-full block cursor-grab active:cursor-grabbing outline-none touch-none transition-all duration-500 will-change-transform drop-shadow-[0_25px_60px_rgba(0,0,0,0.18)] select-none filter contrast-[1.03] brightness-[1.02]"
+        className={`absolute inset-0 z-0 w-full h-full block cursor-grab active:cursor-grabbing outline-none touch-none transition-all duration-500 will-change-transform drop-shadow-[0_25px_60px_rgba(0,0,0,0.18)] select-none filter contrast-[1.03] brightness-[1.02] ${
+          isCanvasReady ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
+        }`}
       />
+
+      {/* Animated 10Apples Logo Loading Stage inside Canvas Container */}
+      {showLogoLoader && (
+        <div
+          aria-hidden={isCanvasReady}
+          className={`absolute inset-0 z-40 flex flex-col items-center justify-center overflow-hidden transition-all duration-500 ease-out ${
+            lightingMode === 'night-ambient'
+              ? 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950'
+              : lightingMode === 'golden-hour'
+              ? 'bg-gradient-to-br from-amber-50 via-white to-orange-50/70'
+              : 'bg-gradient-to-br from-slate-50 via-white to-orange-50/40'
+          } ${
+            isCanvasReady
+              ? 'opacity-0 scale-105 pointer-events-none'
+              : 'opacity-100 scale-100 pointer-events-auto'
+          }`}
+        >
+          {/* Subtle architectural blueprint grid */}
+          <div
+            className="absolute inset-0 pointer-events-none opacity-[0.35]"
+            style={{
+              backgroundImage:
+                lightingMode === 'night-ambient'
+                  ? 'linear-gradient(to right, rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.12) 1px, transparent 1px)'
+                  : 'linear-gradient(to right, rgba(203,213,225,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(203,213,225,0.45) 1px, transparent 1px)',
+              backgroundSize: '32px 32px',
+            }}
+          />
+
+          <div className="relative flex flex-col items-center gap-5 px-6">
+            {/* Orbital ring & floating 10Apples brand mark */}
+            <div className="relative flex items-center justify-center px-8 py-6">
+              <div
+                className={`absolute inset-0 rounded-3xl border animate-pulse ${
+                  lightingMode === 'night-ambient'
+                    ? 'border-orange-500/20 bg-white/[0.03]'
+                    : 'border-orange-200/70 bg-white/85 shadow-[0_20px_50px_-15px_rgba(234,88,12,0.16)]'
+                }`}
+              />
+              <div
+                className="animate-tenapples-orbit absolute -inset-1.5 rounded-[28px] border border-dashed border-orange-400/35 pointer-events-none"
+              />
+              <div className="animate-tenapples-logo relative z-10 flex items-center justify-center">
+                {!logoLoadError ? (
+                  <img
+                    src="https://res.cloudinary.com/ddaxljfgp/image/upload/v1791201844/10apples_logo_main_eqm9wf.png"
+                    alt="10Apples"
+                    onError={() => setLogoLoadError(true)}
+                    className="h-10 sm:h-12 landscape:h-9 w-auto object-contain select-none"
+                    draggable={false}
+                  />
+                ) : (
+                  <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-orange-600 select-none">
+                    <span className="text-lime-600">10</span>apples
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Sleek architectural progress bar */}
+            <div
+              className={`w-36 sm:w-44 h-1 rounded-full overflow-hidden ${
+                lightingMode === 'night-ambient' ? 'bg-slate-800' : 'bg-gray-200/80'
+              }`}
+            >
+              <div className="animate-tenapples-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-lime-500 via-orange-500 to-orange-600" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Vertical Icon Menu Layer - Placed on the Left side with icons only, revealing words on select to keep canvas completely clear (Mobile Only) */}
       <div className="lg:hidden absolute top-2 sm:top-3 landscape:top-1.5 left-2 sm:left-3 landscape:left-2 z-20 pointer-events-none flex flex-col items-start max-h-[calc(100%-12px)]">

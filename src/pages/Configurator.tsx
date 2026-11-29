@@ -320,6 +320,8 @@ const BEDROOM_PARAM_MAP: Record<
   const FOUR_MINUTES_MS = 240 * 1000; // 4 minutes
   const TIMER_STORAGE_KEY = '10apples_configurator_usage_start';
   const POPUP_SHOWN_KEY = '10apples_configurator_popup_shown';
+  const showAuthModalRef = useRef(showAuthModal);
+  showAuthModalRef.current = showAuthModal;
 
   useEffect(() => {
     if (authContextUser) {
@@ -351,34 +353,68 @@ const BEDROOM_PARAM_MAP: Record<
       return;
     }
 
-    let startTimestamp = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
-    if (!startTimestamp || isNaN(startTimestamp)) {
-      startTimestamp = Date.now();
-      sessionStorage.setItem(TIMER_STORAGE_KEY, startTimestamp.toString());
+    let initialStart = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
+    const wasAlreadyShown = sessionStorage.getItem(POPUP_SHOWN_KEY) === 'true';
+    if (!initialStart || isNaN(initialStart) || Date.now() - initialStart >= FOUR_MINUTES_MS || wasAlreadyShown) {
+      initialStart = Date.now();
+      sessionStorage.setItem(TIMER_STORAGE_KEY, initialStart.toString());
+      sessionStorage.removeItem(POPUP_SHOWN_KEY);
     }
 
-    const interval = setInterval(() => {
+    const updateCountdown = () => {
       // Re-check authentication status
       if (isUserSignedUp()) {
-        clearInterval(interval);
-        return;
+        return true;
       }
 
-      const elapsed = Date.now() - startTimestamp;
+      let storedStart = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
+      if (!storedStart || isNaN(storedStart)) {
+        storedStart = Date.now();
+        sessionStorage.setItem(TIMER_STORAGE_KEY, storedStart.toString());
+      }
+
+      let elapsed = Date.now() - storedStart;
+      const alreadyShown = sessionStorage.getItem(POPUP_SHOWN_KEY) === 'true';
+
+      // If timer already expired and modal is not open, resume with a fresh 2-minute snooze countdown
+      if (elapsed >= FOUR_MINUTES_MS && alreadyShown && !showAuthModalRef.current) {
+        const snoozeStart = Date.now() - (FOUR_MINUTES_MS - 120 * 1000);
+        sessionStorage.setItem(TIMER_STORAGE_KEY, snoozeStart.toString());
+        sessionStorage.removeItem(POPUP_SHOWN_KEY);
+        elapsed = FOUR_MINUTES_MS - 120 * 1000;
+      }
+
       const remaining = Math.max(0, Math.ceil((FOUR_MINUTES_MS - elapsed) / 1000));
       setTimerSecondsRemaining(remaining);
 
       // Trigger popup when 4 minutes of using the configurator have elapsed
-      if (elapsed >= FOUR_MINUTES_MS) {
-        const alreadyShown = sessionStorage.getItem(POPUP_SHOWN_KEY);
-        if (!alreadyShown) {
-          sessionStorage.setItem(POPUP_SHOWN_KEY, 'true');
-          setShowAuthModal(true);
-        }
+      if (elapsed >= FOUR_MINUTES_MS && !alreadyShown) {
+        sessionStorage.setItem(POPUP_SHOWN_KEY, 'true');
+        setShowAuthModal(true);
+      }
+      return false;
+    };
+
+    updateCountdown();
+    const interval = setInterval(() => {
+      if (updateCountdown()) {
+        clearInterval(interval);
       }
     }, 1000);
 
-    return () => clearInterval(interval);
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        updateCountdown();
+      }
+    };
+    window.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', updateCountdown);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', updateCountdown);
+    };
   }, [currentUser]);
 
   const handleCloseAuthModal = () => {
@@ -387,6 +423,7 @@ const BEDROOM_PARAM_MAP: Record<
     const twoMinutesLaterStart = Date.now() - (FOUR_MINUTES_MS - 120 * 1000);
     sessionStorage.setItem(TIMER_STORAGE_KEY, twoMinutesLaterStart.toString());
     sessionStorage.removeItem(POPUP_SHOWN_KEY);
+    setTimerSecondsRemaining(120);
   };
 
   const handleAuthSuccess = (user: UserAccount) => {

@@ -14,10 +14,25 @@ import {
 } from '../utils/currency';
 import { syncOrdersCurrency } from '../utils/orderManager';
 import { SpecSheetModal } from '../components/SpecSheetModal';
-import { ArchitecturalTrees } from '../components/ArchitecturalTrees';
+import { ContactInquiryModal } from '../components/ContactInquiryModal';
+import { HeroWebGLShowcase } from '../components/3d/HeroWebGLShowcase';
+import {
+  HouseElementExplorerWebGL,
+  HouseElementId,
+} from '../components/3d/HouseElementExplorerWebGL';
+import {
+  FoldingShowcaseWebGL,
+  FOLDABLE_SPECS,
+} from '../components/3d/FoldingShowcaseWebGL';
+import {
+  getCachedModelSnapshot,
+  getModelSnapshotKey,
+  requestModelSnapshot,
+} from '../utils/modelSnapshotRenderer';
 import { CustomizationState, HomeModelId } from '../types';
 import {
   ArrowRight,
+  ArrowDown,
   Box,
   Layers,
   Sparkles,
@@ -36,7 +51,7 @@ import {
   Sunset,
   Moon,
   Compass,
-  LayoutDashboard,
+  LogIn,
   Hammer,
   Truck,
   RotateCcw,
@@ -44,6 +59,17 @@ import {
   Building,
   Info
 } from 'lucide-react';
+
+const HOME_CHAPTERS = [
+  { id: 'hero-stage', num: '01', label: '3D Showcase' },
+  { id: 'models', num: '02', label: 'Models' },
+  { id: 'features', num: '03', label: '3D Studio' },
+  { id: 'engineering', num: '04', label: 'House Elements' },
+  { id: 'how-it-works', num: '05', label: 'Process' },
+  { id: 'estimator', num: '06', label: 'Estimator' },
+  { id: 'folding-kinematics', num: '07', label: 'Folding 3D' },
+  { id: 'faq', num: '08', label: 'FAQ' },
+] as const;
 
 const DEFAULT_SPEC_STATE: CustomizationState = {
   modelId: 'expandable-20ft',
@@ -91,70 +117,14 @@ const BEDROOM_TO_FLOOR_PLAN: Record<
   4: { floorPlan: '4-bed-quad-suite', bedroomLayout: '4-bedroom' },
 };
 
-const HERO_SLIDER_IMAGES = [
-  {
-    url: 'https://res.cloudinary.com/ddaxljfgp/image/upload/v1791198071/10apples_expandable_model_b7lmst.png',
-    alt: '10Apples Expandable Modular House Model - Front Architectural Elevation',
-    title: 'Front Elevation',
-  },
-  {
-    url: 'https://res.cloudinary.com/ddaxljfgp/image/upload/v1791199226/10apples_expandable_model_1_bn56hd.png',
-    alt: '10Apples Expandable Modular House Model - Expanded Perspective View',
-    title: 'Double-Wing Expanded View',
-  },
-  {
-    url: 'https://res.cloudinary.com/ddaxljfgp/image/upload/v1791199659/10apples_expandable_model_2_ln3jfa.png',
-    alt: '10Apples Expandable Modular House Model - Expanded Architectural Perspective',
-    title: 'Expanded Perspective 2',
-  },
-];
-
 export default function Home() {
   const navigate = useNavigate();
   const { config, updateConfig, setCurrency } = useAppConfig();
   const { currentUser } = useAuth();
 
-  // Hero Image Slider State
-  const [heroSlideIndex, setHeroSlideIndex] = useState<number>(0);
-  const [isHeroSliderHovered, setIsHeroSliderHovered] = useState<boolean>(false);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
-
-  // Auto-advance sliding images every 4.5s (pauses on hover)
-  useEffect(() => {
-    if (isHeroSliderHovered) return;
-    const interval = setInterval(() => {
-      setHeroSlideIndex((prev) => (prev + 1) % HERO_SLIDER_IMAGES.length);
-    }, 4500);
-    return () => clearInterval(interval);
-  }, [isHeroSliderHovered]);
-
-  const handlePrevSlide = () => {
-    setHeroSlideIndex((prev) => (prev - 1 + HERO_SLIDER_IMAGES.length) % HERO_SLIDER_IMAGES.length);
-  };
-
-  const handleNextSlide = () => {
-    setHeroSlideIndex((prev) => (prev + 1) % HERO_SLIDER_IMAGES.length);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStartX(e.touches[0].clientX);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null) return;
-    const diff = touchStartX - e.changedTouches[0].clientX;
-    if (Math.abs(diff) > 40) {
-      if (diff > 0) {
-        handleNextSlide();
-      } else {
-        handlePrevSlide();
-      }
-    }
-    setTouchStartX(null);
-  };
-
   // Spec Sheet Modal from Homepage
   const [specModalModelId, setSpecModalModelId] = useState<HomeModelId | null>(null);
+  const [showContactModal, setShowContactModal] = useState(false);
 
   // Turnkey Estimator Widget State on Homepage
   const [estimatorModelId, setEstimatorModelId] = useState<HomeModelId>(() => 
@@ -176,11 +146,73 @@ export default function Home() {
     'expandable-40ft': 4,
   });
 
-  // Active photo index for model showcase cards that have uploaded/configured gallery photos
-  const [activeCardPhotoByModel, setActiveCardPhotoByModel] = useState<Record<string, number>>({});
+  // Exact 3D canvas studio snapshots keyed by model id & dimensions
+  const [modelSnapshots, setModelSnapshots] = useState<Record<string, string>>({});
+  const [failedSnapshots, setFailedSnapshots] = useState<Record<string, boolean>>({});
 
   // FAQ Accordion State
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  // Interactive House Element & Smooth Chapter Transition State
+  const [activeChapterId, setActiveChapterId] = useState<string>('hero-stage');
+  const [activeHouseElementId, setActiveHouseElementId] =
+    useState<HouseElementId>('steel-chassis');
+  const [explorerModelId, setExplorerModelId] =
+    useState<HomeModelId>('expandable-20ft');
+
+  const scrollToSection = useCallback(
+    (
+      sectionId: string,
+      context?: { modelId?: HomeModelId; elementId?: string }
+    ) => {
+      if (context?.modelId) {
+        setExplorerModelId(context.modelId);
+        setEstimatorModelId(context.modelId);
+      }
+      if (
+        context?.elementId &&
+        ['steel-chassis', 'thermal-envelope', 'interior-core', 'solar-roof'].includes(
+          context.elementId
+        )
+      ) {
+        setActiveHouseElementId(context.elementId as HouseElementId);
+      }
+
+      const target = document.getElementById(sectionId);
+      if (target) {
+        const headerOffset = 72;
+        const y =
+          target.getBoundingClientRect().top + window.scrollY - headerOffset;
+        window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+        setActiveChapterId(sectionId);
+      }
+    },
+    []
+  );
+
+  // Track active section smoothly via IntersectionObserver
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.target.id) {
+            setActiveChapterId(entry.target.id);
+          }
+        });
+      },
+      {
+        rootMargin: '-28% 0px -52% 0px',
+        threshold: 0.05,
+      }
+    );
+
+    HOME_CHAPTERS.forEach((ch) => {
+      const el = document.getElementById(ch.id);
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, []);
 
   // Public available models
   const publicModels = useMemo(() => {
@@ -210,6 +242,43 @@ export default function Home() {
       return true;
     });
   }, [publicModels, homeModelFilter]);
+
+  // Render exact 3D canvas studio snapshots sequentially (single offscreen WebGL context)
+  useEffect(() => {
+    let isCancelled = false;
+
+    const initialCached: Record<string, string> = {};
+    filteredHomeModels.forEach((model: any) => {
+      const key = getModelSnapshotKey(model);
+      const cached = getCachedModelSnapshot(model);
+      if (cached) {
+        initialCached[key] = cached;
+      }
+    });
+    if (Object.keys(initialCached).length > 0) {
+      setModelSnapshots((prev) => ({ ...initialCached, ...prev }));
+    }
+
+    filteredHomeModels.forEach((model: any) => {
+      const key = getModelSnapshotKey(model);
+      if (initialCached[key]) return;
+      void requestModelSnapshot(model).then((dataUrl) => {
+        if (isCancelled) return;
+        if (!dataUrl) {
+          setFailedSnapshots((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+          return;
+        }
+        setModelSnapshots((prev) => {
+          if (prev[key] === dataUrl) return prev;
+          return { ...prev, [key]: dataUrl };
+        });
+      });
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [filteredHomeModels]);
 
   // Horizontal slider state & controls for Model Lineup (#models)
   const modelsTrackRef = useRef<HTMLDivElement | null>(null);
@@ -356,17 +425,35 @@ export default function Home() {
             />
           </Link>
 
-          {/* Center Navigation Links - Clean, focused, and professional */}
-          <nav className="hidden md:flex items-center gap-8 text-xs font-bold uppercase tracking-wider text-gray-500">
-            <a href="#models" className="hover:text-gray-950 transition-colors">
-              Models
-            </a>
-            <a href="#engineering" className="hover:text-gray-950 transition-colors">
-              Engineering
-            </a>
-            <a href="#estimator" className="hover:text-gray-950 transition-colors">
-              Pricing
-            </a>
+          {/* Center Navigation Links - Interactive Smooth Chapter Transitions */}
+          <nav className="hidden md:flex items-center gap-6 text-xs font-bold uppercase tracking-wider text-gray-500">
+            {[
+              { id: 'models', label: 'Models' },
+              { id: 'engineering', label: 'House Structure' },
+              { id: 'folding-kinematics', label: 'How It Unfolds' },
+              { id: 'estimator', label: 'Pricing' },
+            ].map((item) => {
+              const isCurrent = activeChapterId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => scrollToSection(item.id)}
+                  className={`relative py-1 transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'text-gray-950'
+                      : 'text-gray-500 hover:text-gray-950'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span
+                    className={`absolute left-0 right-0 -bottom-0.5 h-0.5 rounded-full bg-orange-600 transition-transform duration-300 origin-left ${
+                      isCurrent ? 'scale-x-100' : 'scale-x-0'
+                    }`}
+                  />
+                </button>
+              );
+            })}
           </nav>
 
           {/* Right Action Cluster: Aligned with matching heights and clean dividers */}
@@ -451,153 +538,69 @@ export default function Home() {
               </Link>
             )}
 
-            {/* Admin Link */}
+            {/* Login / Sign Up Link */}
             <Link
-              to="/dashboard"
+              to="/login"
               className="h-9 px-2.5 text-gray-500 hover:text-gray-950 hover:bg-gray-100 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-bold"
-              title="Admin Orders & Factory Pipeline"
+              title="Login or Sign Up"
             >
-              <LayoutDashboard className="w-4 h-4 text-orange-600" />
-              <span className="hidden lg:inline">Admin</span>
+              <LogIn className="w-4 h-4 text-orange-600" />
+              <span className="whitespace-nowrap">Login / Sign Up</span>
             </Link>
           </div>
         </div>
       </header>
 
-      {/* 2. HERO SECTION */}
-      <section className="relative overflow-hidden pt-6 pb-16 sm:pt-10 sm:pb-24 border-b border-gray-200 bg-white">
-        {/* Subtle Architectural Grid Background */}
-        <div
-          className="absolute inset-0 opacity-[0.03] pointer-events-none"
-          style={{
-            backgroundImage: `radial-gradient(#000 1px, transparent 1px)`,
-            backgroundSize: '24px 24px',
+      {/* Floating Architectural Chapter Rail (Desktop Quick Transitions) */}
+      <aside
+        aria-label="Page section navigation"
+        className="hidden xl:flex fixed right-4 top-1/2 -translate-y-1/2 z-40 flex-col items-end gap-1.5"
+      >
+        <div className="p-1.5 rounded-2xl bg-white/90 border border-gray-200/90 shadow-lg flex flex-col gap-1">
+          {HOME_CHAPTERS.map((ch) => {
+            const isActive = activeChapterId === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => scrollToSection(ch.id)}
+                title={`${ch.num} · ${ch.label}`}
+                className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-orange-600 text-white shadow-xs'
+                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-950'
+                }`}
+              >
+                <span className="font-mono text-[10px] opacity-80">{ch.num}</span>
+                <span
+                  className={`overflow-hidden transition-all duration-200 whitespace-nowrap ${
+                    isActive
+                      ? 'max-w-[110px] opacity-100'
+                      : 'max-w-0 opacity-0 group-hover:max-w-[110px] group-hover:opacity-100'
+                  }`}
+                >
+                  {ch.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+
+      {/* 2. INTERACTIVE THREE.JS WEBGL HERO SECTION */}
+      <section id="hero-stage" className="relative overflow-hidden border-b border-gray-200 bg-white">
+        <HeroWebGLShowcase
+          config={config}
+          publicModels={publicModels}
+          onModelChange={(modelId) => {
+            setExplorerModelId(modelId);
+            setEstimatorModelId(modelId);
           }}
+          onJumpToSection={scrollToSection}
         />
 
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center flex flex-col items-center">
-          {/* 1. Architectural Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200/80 text-orange-800 text-[11px] sm:text-xs font-extrabold tracking-wide uppercase mx-auto mb-3 sm:mb-4">
-            <span className="w-2 h-2 rounded-full bg-orange-600 animate-pulse" />
-            <span>10Apples Modular Architecture · Expandable Series</span>
-          </div>
-
-          {/* 2. Main Headline */}
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-gray-950 tracking-tight leading-[1.1] max-w-4xl mx-auto mb-3 sm:mb-4">
-            A Home That Fits Your Life.{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-600 to-amber-600">
-              And Your Future.
-            </span>
-          </h1>
-
-          {/* 3. Description Subtitle */}
-          <p className="text-sm sm:text-base lg:text-lg text-gray-600 leading-relaxed max-w-2xl mx-auto mb-2 sm:mb-3 px-2">
-            Whether you want to live, host, rent or invest, 10Apples makes it easier to create a beautiful modern space without the complexity of traditional construction.
-          </p>
-
-          {/* 4. Value Steps */}
-          <p className="text-xs sm:text-sm lg:text-base font-bold text-gray-900 tracking-wide max-w-2xl mx-auto mb-4 sm:mb-6 px-2">
-            Choose your home. Customize it. Get your price. Explore flexible ways to own it.
-          </p>
-
-          {/* 5. THE HOUSE SLIDER: CENTERPIECE OF THE HERO */}
-          <div
-            className="relative w-full max-w-4xl mx-auto my-2 sm:my-4 select-none group"
-            onMouseEnter={() => setIsHeroSliderHovered(true)}
-            onMouseLeave={() => setIsHeroSliderHovered(false)}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-          >
-            {/* Sliding Viewport */}
-            <div className="relative w-full h-[250px] xs:h-[280px] sm:h-[400px] md:h-[460px] flex items-center justify-center overflow-hidden">
-              {/* Architectural Vector Trees: Positioned directly behind the house model */}
-              <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-                <ArchitecturalTrees slideIndex={heroSlideIndex} />
-              </div>
-
-              {HERO_SLIDER_IMAGES.map((img, idx) => {
-                const isActive = idx === heroSlideIndex;
-                return (
-                  <div
-                    key={img.url}
-                    className={`absolute inset-0 flex items-center justify-center transition-all duration-700 ease-in-out z-10 ${
-                      isActive
-                        ? 'opacity-100 scale-100 translate-x-0 pointer-events-auto'
-                        : idx < heroSlideIndex
-                        ? 'opacity-0 scale-95 -translate-x-12 pointer-events-none'
-                        : 'opacity-0 scale-95 translate-x-12 pointer-events-none'
-                    }`}
-                  >
-                    <img
-                      src={img.url}
-                      alt={img.alt}
-                      className="w-full h-full max-h-[250px] xs:max-h-[270px] sm:max-h-[380px] md:max-h-[440px] object-contain drop-shadow-xl relative z-10"
-                      draggable={false}
-                    />
-                  </div>
-                );
-              })}
-
-              {/* Prev / Next Slide Navigation Buttons */}
-              <button
-                type="button"
-                onClick={handlePrevSlide}
-                aria-label="Previous slide"
-                className="absolute left-1 sm:left-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/85 hover:bg-white text-gray-800 hover:text-black shadow-md hover:shadow-lg backdrop-blur-xs flex items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer z-20"
-              >
-                <ChevronLeft className="w-4 h-4 sm:w-6 sm:h-6" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNextSlide}
-                aria-label="Next slide"
-                className="absolute right-1 sm:right-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/85 hover:bg-white text-gray-800 hover:text-black shadow-md hover:shadow-lg backdrop-blur-xs flex items-center justify-center transition-all opacity-80 hover:opacity-100 hover:scale-105 cursor-pointer z-20"
-              >
-                <ChevronRight className="w-4 h-4 sm:w-6 sm:h-6" />
-              </button>
-            </div>
-
-            {/* Slider Dots / Indicators */}
-            <div className="flex items-center justify-center gap-2 mt-3 sm:mt-4">
-              {HERO_SLIDER_IMAGES.map((img, idx) => {
-                const isActive = idx === heroSlideIndex;
-                return (
-                  <button
-                    key={img.url}
-                    type="button"
-                    onClick={() => setHeroSlideIndex(idx)}
-                    aria-label={`Go to slide ${idx + 1}: ${img.title}`}
-                    className={`h-2 rounded-full transition-all cursor-pointer ${
-                      isActive
-                        ? 'w-7 bg-orange-600'
-                        : 'w-2 bg-gray-300 hover:bg-gray-400'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 6. Primary CTA Cluster */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-4 sm:mt-6 mb-8 sm:mb-10 w-full">
-            <Link
-              to="/configurator?model=expandable-20ft"
-              className="inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-full text-sm sm:text-base font-black text-white bg-orange-600 hover:bg-orange-700 transition-all shadow-xl hover:shadow-orange-500/25 active:scale-95 cursor-pointer uppercase tracking-wider text-center group"
-            >
-              <span>Starting at GHC22,800</span>
-              <ArrowRight className="w-4.5 h-4.5 sm:w-5 sm:h-5 transition-transform group-hover:translate-x-1" />
-            </Link>
-            <a
-              href="#models"
-              className="inline-flex items-center gap-1.5 px-5 py-3 rounded-full text-xs sm:text-sm font-bold text-gray-600 hover:text-gray-950 hover:bg-gray-100 transition-colors cursor-pointer"
-            >
-              <span>Browse All Models</span>
-              <ArrowRight className="w-3.5 h-3.5 text-orange-600" />
-            </a>
-          </div>
-
-          {/* 7. Key Architectural Metric Badges */}
+        {/* Architectural Proof Strip */}
+        <div className="bg-white border-t border-gray-200 py-5 sm:py-6 px-4 sm:px-6 lg:px-8">
           {(() => {
             const sqfts = publicModels
               .map((m: any) => Number(m.sqft))
@@ -618,9 +621,9 @@ export default function Home() {
               .replace(/-/g, '–');
 
             return (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-4xl mx-auto w-full">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-6xl mx-auto w-full">
                 <div className="p-3.5 sm:p-4 bg-gray-50/80 rounded-2xl border border-gray-200/80 text-center flex flex-col items-center justify-center">
-                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono whitespace-nowrap">
+                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono tabular-nums whitespace-nowrap">
                     {footprintLabel}
                   </div>
                   <div className="text-[11px] font-bold text-gray-700 uppercase tracking-wider mt-1">
@@ -631,7 +634,7 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="p-3.5 sm:p-4 bg-gray-50/80 rounded-2xl border border-gray-200/80 text-center flex flex-col items-center justify-center">
-                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono whitespace-nowrap">
+                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono tabular-nums whitespace-nowrap">
                     {leadLabel}
                   </div>
                   <div className="text-[11px] font-bold text-gray-700 uppercase tracking-wider mt-1">
@@ -642,7 +645,7 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="p-3.5 sm:p-4 bg-gray-50/80 rounded-2xl border border-gray-200/80 text-center flex flex-col items-center justify-center">
-                  <div className="text-base sm:text-xl font-black text-orange-600 font-mono whitespace-nowrap">
+                  <div className="text-base sm:text-xl font-black text-orange-600 font-mono tabular-nums whitespace-nowrap">
                     15–30 Min
                   </div>
                   <div className="text-[11px] font-bold text-gray-700 uppercase tracking-wider mt-1">
@@ -653,7 +656,7 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="p-3.5 sm:p-4 bg-gray-50/80 rounded-2xl border border-gray-200/80 text-center flex flex-col items-center justify-center">
-                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono whitespace-nowrap">
+                  <div className="text-base sm:text-xl font-black text-gray-950 font-mono tabular-nums whitespace-nowrap">
                     100% Turnkey
                   </div>
                   <div className="text-[11px] font-bold text-gray-700 uppercase tracking-wider mt-1">
@@ -791,71 +794,38 @@ export default function Home() {
                     ? `/configurator?model=${model.id}&bedrooms=${activeBedrooms}`
                     : `/configurator?model=${model.id}`;
 
-                  const cardPhotos: string[] = [];
-                  if (typeof model.image === 'string' && model.image.trim()) {
-                    cardPhotos.push(model.image.trim());
-                  }
-                  if (Array.isArray(model.gallery)) {
-                    model.gallery.forEach((g: string) => {
-                      const trimmed = typeof g === 'string' ? g.trim() : '';
-                      if (trimmed && !cardPhotos.includes(trimmed)) {
-                        cardPhotos.push(trimmed);
-                      }
-                    });
-                  }
-                  const activePhotoIdx = Math.min(
-                    activeCardPhotoByModel[model.id] || 0,
-                    Math.max(0, cardPhotos.length - 1)
-                  );
+                  const snapshotKey = getModelSnapshotKey(model);
+                  const snapshotUrl = modelSnapshots[snapshotKey] || getCachedModelSnapshot(model);
+                  const displayImageUrl = snapshotUrl || (failedSnapshots[snapshotKey] ? model.image : undefined);
 
                   return (
                     <div
                       key={model.id}
                       className="w-[86vw] sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] shrink-0 snap-start bg-white rounded-3xl border border-gray-200 shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between overflow-hidden group"
                     >
-                      {cardPhotos.length > 0 && (
-                        <div className="relative aspect-16/10 bg-gray-100 overflow-hidden border-b border-gray-100">
+                      <div className="relative aspect-16/10 bg-[#f4f6fa] overflow-hidden border-b border-gray-100">
+                        {displayImageUrl ? (
                           <img
-                            src={cardPhotos[activePhotoIdx]}
-                            alt={`${model.name} photo ${activePhotoIdx + 1}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            src={displayImageUrl}
+                            alt={`${model.name} 3D model`}
+                            onError={() =>
+                              setFailedSnapshots((prev) =>
+                                prev[snapshotKey] ? prev : { ...prev, [snapshotKey]: true }
+                              )
+                            }
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                           />
-                          {cardPhotos.length > 1 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveCardPhotoByModel((prev) => ({
-                                    ...prev,
-                                    [model.id]:
-                                      (activePhotoIdx - 1 + cardPhotos.length) % cardPhotos.length,
-                                  }))
-                                }
-                                aria-label={`Previous photo of ${model.name}`}
-                                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center backdrop-blur-xs opacity-90 hover:opacity-100 transition-all cursor-pointer"
-                              >
-                                <ChevronLeft className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveCardPhotoByModel((prev) => ({
-                                    ...prev,
-                                    [model.id]: (activePhotoIdx + 1) % cardPhotos.length,
-                                  }))
-                                }
-                                aria-label={`Next photo of ${model.name}`}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center backdrop-blur-xs opacity-90 hover:opacity-100 transition-all cursor-pointer"
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
-                              <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-mono font-bold backdrop-blur-xs">
-                                {activePhotoIdx + 1} / {cardPhotos.length}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )}
+                        ) : failedSnapshots[snapshotKey] ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-[#f4f6fa] text-gray-500 px-4 text-center">
+                            <Box className="w-8 h-8 text-orange-500/80 mb-1.5" />
+                            <span className="text-xs font-bold text-gray-700">{model.name}</span>
+                          </div>
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-[#f4f6fa]">
+                            <div className="w-7 h-7 rounded-full border-2 border-gray-200 border-t-orange-500 animate-spin" />
+                          </div>
+                        )}
+                      </div>
                       <div className="p-6 sm:p-7 space-y-5 flex-1">
                         {/* Model Header */}
                         <div className="flex items-start justify-between gap-3">
@@ -1117,14 +1087,18 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Right Visual Bento Grid */}
+            {/* Right Visual Bento Grid — Interactive Section Jump Cards */}
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-6 bg-[#0f172a] text-white rounded-3xl border border-slate-800 flex flex-col justify-between h-64">
-                <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => scrollToSection('hero-stage')}
+                className="p-6 bg-[#0f172a] hover:bg-slate-900 text-white rounded-3xl border border-slate-800 flex flex-col justify-between h-64 text-left transition-transform duration-300 hover:-translate-y-1 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between w-full">
                   <span className="text-[10px] font-mono uppercase tracking-widest text-orange-400 font-bold">
                     360° Real-time Orbit
                   </span>
-                  <Compass className="w-5 h-5 text-gray-400" />
+                  <Compass className="w-5 h-5 text-gray-400 group-hover:text-orange-400 transition-colors" />
                 </div>
                 <div>
                   <h4 className="text-xl font-black tracking-tight">
@@ -1134,14 +1108,18 @@ export default function Home() {
                     Rotate, zoom, and inspect from exterior isometric, front elevation, or top-down floorplan perspectives.
                   </p>
                 </div>
-                <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <div className="text-[11px] font-mono text-emerald-400 flex items-center justify-between w-full">
                   <span>Hardware-accelerated WebGL</span>
+                  <span className="text-orange-400 group-hover:translate-x-1 transition-transform">Jump to Stage ↑</span>
                 </div>
-              </div>
+              </button>
 
-              <div className="p-6 bg-orange-600 text-white rounded-3xl flex flex-col justify-between h-64">
-                <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => scrollToSection('hero-stage')}
+                className="p-6 bg-orange-600 hover:bg-orange-700 text-white rounded-3xl flex flex-col justify-between h-64 text-left transition-transform duration-300 hover:-translate-y-1 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between w-full">
                   <span className="text-[10px] font-mono uppercase tracking-widest text-orange-200 font-bold">
                     Dynamic Lighting
                   </span>
@@ -1155,33 +1133,45 @@ export default function Home() {
                     Test exterior warmth and interior recessed LED channels under realistic sunlight, dusk, and night scenarios.
                   </p>
                 </div>
-                <div className="text-[11px] font-mono text-white/90">
+                <div className="text-[11px] font-mono text-white/90 flex items-center justify-between w-full">
                   <span>Realistic Lux calculations</span>
+                  <span className="group-hover:translate-x-1 transition-transform">Test Lighting ↑</span>
                 </div>
-              </div>
+              </button>
 
-              <div className="p-6 bg-gray-100 text-gray-950 rounded-3xl border border-gray-200 flex flex-col justify-between h-64">
-                <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() =>
+                  scrollToSection('engineering', { elementId: 'interior-core' })
+                }
+                className="p-6 bg-gray-100 hover:bg-gray-200/80 text-gray-950 rounded-3xl border border-gray-200 flex flex-col justify-between h-64 text-left transition-transform duration-300 hover:-translate-y-1 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between w-full">
                   <span className="text-[10px] font-mono uppercase tracking-widest text-gray-500 font-bold">
                     Cutaway Visualization
                   </span>
-                  <Layers className="w-5 h-5 text-gray-400" />
+                  <Layers className="w-5 h-5 text-gray-500 group-hover:text-orange-600 transition-colors" />
                 </div>
                 <div>
                   <h4 className="text-xl font-black tracking-tight">
-                    Exploded Roof Mode
+                    Exploded House Elements
                   </h4>
                   <p className="text-xs text-gray-600 mt-2 leading-relaxed">
-                    Lift the roof structure with one click to inspect bedroom partitions, shower glass, and cabinetry layout.
+                    Separate steel chassis, insulated shell, roof deck, and utility manifolds interactively in real time.
                   </p>
                 </div>
-                <div className="text-[11px] font-mono text-gray-500">
-                  <span>Smooth animated displacement</span>
+                <div className="text-[11px] font-mono text-gray-600 flex items-center justify-between w-full">
+                  <span>Interactive layer displacement</span>
+                  <span className="text-orange-600 font-bold group-hover:translate-y-0.5 transition-transform">Explore Below ↓</span>
                 </div>
-              </div>
+              </button>
 
-              <div className="p-6 bg-black text-white rounded-3xl flex flex-col justify-between h-64">
-                <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => scrollToSection('estimator')}
+                className="p-6 bg-black hover:bg-neutral-900 text-white rounded-3xl flex flex-col justify-between h-64 text-left transition-transform duration-300 hover:-translate-y-1 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between w-full">
                   <span className="text-[10px] font-mono uppercase tracking-widest text-orange-400 font-bold">
                     Live Cost Buildup
                   </span>
@@ -1195,131 +1185,137 @@ export default function Home() {
                     Instant subtotal updates in USD and GHS as you toggle upgrades, freight, and turnkey installation modules.
                   </p>
                 </div>
-                <div className="text-[11px] font-mono text-orange-300">
+                <div className="text-[11px] font-mono text-orange-300 flex items-center justify-between w-full">
                   <span>Zero hidden manufacturing fees</span>
+                  <span className="group-hover:translate-y-0.5 transition-transform">Open Estimator ↓</span>
                 </div>
-              </div>
+              </button>
             </div>
 
           </div>
         </div>
       </section>
 
-      {/* 5. ENGINEERING & MANUFACTURING SUPERIORITY */}
-      <section id="engineering" className="py-20 bg-gray-900 text-white">
+      {/* 5. INTERACTIVE 3D HOUSE ELEMENT & STRUCTURAL ASSEMBLY EXPLORER */}
+      <section id="engineering" className="py-20 bg-gray-900 text-white border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-800 text-orange-400 text-xs font-bold uppercase tracking-wider">
-              <Shield className="w-3.5 h-3.5" />
-              <span>Structural Integrity &amp; Durability</span>
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <div className="max-w-2xl space-y-3">
+              <div className="text-xs font-bold uppercase tracking-widest text-orange-400 flex items-center gap-2">
+                <Shield className="w-4 h-4" />
+                <span>Chapter 04 · Interactive House Elements &amp; Engineering</span>
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-black tracking-tight">
+                Inspect Every Element of Your Home in 3D
+              </h2>
+              <p className="text-sm sm:text-base text-gray-400 leading-relaxed">
+                Select a structural layer below to isolate the Q235 galvanized chassis, peel back the R-30 insulated cladding, inspect pre-plumbed utility cores, or elevate the parapet roof deck.
+              </p>
             </div>
-            <h2 className="text-3xl sm:text-4xl font-black tracking-tight">
-              Built to Outperform Conventional Construction
-            </h2>
-            <p className="text-base text-gray-400">
-              Manufactured indoors in aerospace-grade factory environments under strict quality control tolerances down to 1.5mm.
-            </p>
+
+            <button
+              type="button"
+              onClick={() => scrollToSection('how-it-works')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer self-start md:self-auto whitespace-nowrap"
+            >
+              <span>Next: 4-Step Delivery</span>
+              <ArrowDown className="w-3.5 h-3.5 text-orange-400" />
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="p-6 bg-gray-800/80 rounded-3xl border border-gray-700/80 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-600/20 text-orange-400 flex items-center justify-center font-bold">
-                01
-              </div>
-              <h3 className="font-extrabold text-base text-white">
-                Galvanized Steel Chassis
-              </h3>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                Q235 hot-dipped galvanized chassis resists rot, termites, fire, and structural warping. Rated for Seismic Zone 4 and 150mph winds.
-              </p>
-            </div>
-
-            <div className="p-6 bg-gray-800/80 rounded-3xl border border-gray-700/80 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-600/20 text-orange-400 flex items-center justify-center font-bold">
-                02
-              </div>
-              <h3 className="font-extrabold text-base text-white">
-                R-30 Thermal Envelope
-              </h3>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                Continuous high-density eco-friendly Rockwool insulation combined with broken-bridge framing completely eliminates thermal bridging.
-              </p>
-            </div>
-
-            <div className="p-6 bg-gray-800/80 rounded-3xl border border-gray-700/80 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-600/20 text-orange-400 flex items-center justify-center font-bold">
-                03
-              </div>
-              <h3 className="font-extrabold text-base text-white">
-                Plug-and-Play Nexus
-              </h3>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                Pre-installed 100A or 200A load center with quick-latch PEX manifolds and sanitary cleanouts ready to connect in under 2 hours.
-              </p>
-            </div>
-
-            <div className="p-6 bg-gray-800/80 rounded-3xl border border-gray-700/80 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-600/20 text-orange-400 flex items-center justify-center font-bold">
-                04
-              </div>
-              <h3 className="font-extrabold text-base text-white">
-                Rapid Crane Placement
-              </h3>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                Integrated top crane rigging eyes allow flatbed-to-foundation transfer in 20 minutes, cutting site disruption by over 90%.
-              </p>
-            </div>
-          </div>
+          <HouseElementExplorerWebGL
+            config={config}
+            publicModels={publicModels}
+            activeElementId={activeHouseElementId}
+            onSelectElement={setActiveHouseElementId}
+            selectedModelId={explorerModelId}
+            onSelectModel={(id) => {
+              setExplorerModelId(id);
+              setEstimatorModelId(id);
+            }}
+            onJumpToSection={(sectionId) => scrollToSection(sectionId)}
+          />
         </div>
       </section>
 
-      {/* 6. HOW IT WORKS / JOURNEY */}
+      {/* 6. HOW IT WORKS / INTERACTIVE JOURNEY */}
       <section id="how-it-works" className="py-20 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-100 text-gray-800 text-xs font-bold uppercase tracking-wider">
-              <span>Streamlined 4-Step Process</span>
+          <div className="text-center max-w-3xl mx-auto mb-14 space-y-3">
+            <div className="text-xs font-bold uppercase tracking-widest text-orange-600">
+              Streamlined 4-Step Process
             </div>
             <h2 className="text-3xl sm:text-4xl font-black text-gray-950 tracking-tight">
               From Browser 3D to Turn-Key Living
             </h2>
             <p className="text-base text-gray-600">
-              We replaced months of architectural back-and-forth with an automated, transparent digital pipeline.
+              Click any milestone below to jump directly to that interactive tool on the page.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 relative">
-            <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200 space-y-3 relative">
-              <div className="text-3xl font-black text-orange-600 font-mono">01</div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative">
+            <button
+              type="button"
+              onClick={() => scrollToSection('models')}
+              className="p-6 rounded-3xl bg-gray-50 hover:bg-orange-50/50 border border-gray-200 hover:border-orange-300 space-y-3 text-left transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-3xl font-black text-orange-600 font-mono">01</span>
+                <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-orange-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
               <h3 className="font-extrabold text-gray-950 text-base">Select Your Footprint</h3>
               <p className="text-xs text-gray-600 leading-relaxed">
-                Choose between the 154 sqft Studio, 380 sqft 1-Bedroom, or 620 sqft 2-Bedroom based on your site and space requirements.
+                Choose between Studio, 1-Bedroom, or 2-to-4 Bedroom Expandable series calibrated to your site dimensions.
               </p>
-            </div>
+            </button>
 
-            <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200 space-y-3 relative">
-              <div className="text-3xl font-black text-orange-600 font-mono">02</div>
+            <button
+              type="button"
+              onClick={() => scrollToSection('hero-stage')}
+              className="p-6 rounded-3xl bg-gray-50 hover:bg-orange-50/50 border border-gray-200 hover:border-orange-300 space-y-3 text-left transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-3xl font-black text-orange-600 font-mono">02</span>
+                <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-orange-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
               <h3 className="font-extrabold text-gray-950 text-base">Customize in 3D</h3>
               <p className="text-xs text-gray-600 leading-relaxed">
                 Select exterior cladding, glazing tints, SPC flooring, luxury bath pods, induction kitchenette, and climate packs.
               </p>
-            </div>
+            </button>
 
-            <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200 space-y-3 relative">
-              <div className="text-3xl font-black text-orange-600 font-mono">03</div>
-              <h3 className="font-extrabold text-gray-950 text-base">Download Work Order PDF</h3>
+            <button
+              type="button"
+              onClick={() => scrollToSection('estimator')}
+              className="p-6 rounded-3xl bg-gray-50 hover:bg-orange-50/50 border border-gray-200 hover:border-orange-300 space-y-3 text-left transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-3xl font-black text-orange-600 font-mono">03</span>
+                <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-orange-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
+              <h3 className="font-extrabold text-gray-950 text-base">Estimate &amp; Blueprint PDF</h3>
               <p className="text-xs text-gray-600 leading-relaxed">
-                Generate the technical blueprint with line drawings, precise millimeter dimensions, and cost schedule for your builder.
+                Calculate turnkey pricing live and export orthographic work orders with millimeter dimensions for permitting.
               </p>
-            </div>
+            </button>
 
-            <div className="p-6 rounded-3xl bg-gray-50 border border-gray-200 space-y-3 relative">
-              <div className="text-3xl font-black text-orange-600 font-mono">04</div>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenFaqIndex(1);
+                scrollToSection('faq');
+              }}
+              className="p-6 rounded-3xl bg-gray-50 hover:bg-orange-50/50 border border-gray-200 hover:border-orange-300 space-y-3 text-left transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-3xl font-black text-orange-600 font-mono">04</span>
+                <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-orange-600 group-hover:translate-x-0.5 transition-all" />
+              </div>
               <h3 className="font-extrabold text-gray-950 text-base">Factory Delivery &amp; Setup</h3>
               <p className="text-xs text-gray-600 leading-relaxed">
-                Your modular unit is built, shipped on a flatbed trailer, craned onto your foundation, and ready for occupancy in days.
+                Your modular unit is built indoors, shipped flatbed, craned onto foundations, and connected in hours.
               </p>
-            </div>
+            </button>
           </div>
         </div>
       </section>
@@ -1515,7 +1511,188 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 8. FREQUENTLY ASKED QUESTIONS */}
+      {/* 8. INTERACTIVE 3D HOUSE FOLDING & UNFOLDING KINEMATICS */}
+      <section
+        id="folding-kinematics"
+        className="py-20 bg-[#f8fafc] border-b border-gray-200 overflow-hidden"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {(() => {
+            const activeFoldSpec =
+              FOLDABLE_SPECS.find((s) => s.id === explorerModelId) ||
+              FOLDABLE_SPECS.find((s) => s.id === 'expandable-20ft') ||
+              FOLDABLE_SPECS[0];
+            const activeFoldModel =
+              publicModels.find((m: any) => m.id === activeFoldSpec.id) ||
+              BASE_MODELS.find((m) => m.id === activeFoldSpec.id);
+            const expansionRatio = (
+              activeFoldSpec.deployedSqft / activeFoldSpec.foldedSqft
+            ).toFixed(1);
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                {/* Left Side: Unit Details & Specifications */}
+                <div className="lg:col-span-5 space-y-6">
+                  <div className="space-y-3">
+                    <div className="text-xs font-bold uppercase tracking-widest text-orange-600 flex items-center gap-2">
+                      <Layers className="w-4 h-4" />
+                      <span>Chapter 07 · Interactive Kinematic Unfolding</span>
+                    </div>
+                    <h2 className="text-3xl sm:text-4xl font-black text-gray-950 tracking-tight leading-tight">
+                      Watch How the House Folds &amp; Unfolds in Real Time
+                    </h2>
+                    <p className="text-sm sm:text-base text-gray-600 leading-relaxed">
+                      A {activeFoldSpec.foldedWidthM} m highway-legal container spine continuously unfolds twin hinged roof canopies, levelable steel floor decks, and glazing walls into a full-size luxury residence.
+                    </p>
+                  </div>
+
+                  {/* Active Unit Specification Card */}
+                  <div className="rounded-2xl bg-white/80 backdrop-blur-xs border border-gray-200 p-5 space-y-4 shadow-xs">
+                    {/* House Size Switcher */}
+                    <div className="space-y-2 pb-3 border-b border-gray-100">
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                        Select House Size
+                      </div>
+                      <div
+                        className="grid grid-cols-4 gap-2"
+                        role="group"
+                        aria-label="Select expandable house size"
+                      >
+                        {FOLDABLE_SPECS.map((spec) => {
+                          const isSelected = spec.id === activeFoldSpec.id;
+                          const shortSize = spec.label.split(' ')[0];
+                          return (
+                            <button
+                              key={spec.id}
+                              type="button"
+                              onClick={() => {
+                                setExplorerModelId(spec.id);
+                                setEstimatorModelId(spec.id);
+                              }}
+                              className={`py-2 px-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border text-center ${
+                                isSelected
+                                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                                  : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100 hover:border-gray-300 hover:text-gray-950'
+                              }`}
+                            >
+                              {shortSize}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-100">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                          Featured Folding Unit
+                        </div>
+                        <div className="text-lg font-black text-gray-950">
+                          {activeFoldModel?.name || activeFoldSpec.label}
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-extrabold text-orange-700 whitespace-nowrap">
+                        {expansionRatio}× Expansion
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <div className="text-[10px] uppercase tracking-wider font-bold text-gray-400">
+                          Folded Transport
+                        </div>
+                        <div className="font-extrabold text-gray-900 mt-0.5">
+                          {activeFoldSpec.foldedWidthM} m × {activeFoldSpec.lengthM} m
+                        </div>
+                        <div className="text-[11px] text-gray-500 font-mono">
+                          {activeFoldSpec.foldedSqft} sq ft pack
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <div className="text-[10px] uppercase tracking-wider font-bold text-gray-400">
+                          Unfolded Living
+                        </div>
+                        <div className="font-extrabold text-gray-900 mt-0.5">
+                          {activeFoldSpec.deployedWidthM} m × {activeFoldSpec.lengthM} m
+                        </div>
+                        <div className="text-[11px] text-orange-600 font-mono font-bold">
+                          {activeFoldSpec.deployedSqft} sq ft floor
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <div className="text-[10px] uppercase tracking-wider font-bold text-gray-400">
+                          Deployment Cycle
+                        </div>
+                        <div className="font-extrabold text-gray-900 mt-0.5">
+                          ~{activeFoldSpec.minutesTotal} Minutes
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          4-step sequence
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                        <div className="text-[10px] uppercase tracking-wider font-bold text-gray-400">
+                          Suite Capacity
+                        </div>
+                        <div className="font-extrabold text-gray-900 mt-0.5">
+                          {activeFoldModel
+                            ? `${activeFoldModel.bedrooms} Bed · ${activeFoldModel.bathrooms} Bath`
+                            : '1–4 Beds · 1 Bath'}
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          Full MEP core inside
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-1 text-xs text-gray-700">
+                      <div className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>
+                          Q235 galvanized steel transport spine with ISO 1161 corner castings &amp; telescoping screw-jack leveling legs.
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>
+                          Double-hinged insulated roof leaves, acoustic Low-E sliding doors, and factory-installed bath &amp; kitchenette core.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('faq')}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-xs font-bold text-gray-800 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <span>Site Prep &amp; Permits FAQ</span>
+                      <ArrowDown className="w-3.5 h-3.5 text-orange-600" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right Side: Transparent Floating 3D Continuous Fold Model */}
+                <div className="lg:col-span-7">
+                  <FoldingShowcaseWebGL
+                    selectedModelId={explorerModelId}
+                    onSelectModel={(modelId) => {
+                      setExplorerModelId(modelId);
+                      setEstimatorModelId(modelId);
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </section>
+
+      {/* 9. FREQUENTLY ASKED QUESTIONS */}
       <section id="faq" className="py-20 bg-white border-b border-gray-200">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16 space-y-4">
@@ -1590,12 +1767,13 @@ export default function Home() {
               <ArrowRight className="w-5 h-5" />
             </Link>
 
-            <a
-              href={`mailto:${config.branding?.supportEmail || 'support@10apples.com'}`}
-              className="w-full sm:w-auto px-6 py-4 rounded-full text-sm font-bold text-gray-300 bg-white/5 hover:bg-white/10 transition-colors border border-white/10 text-center"
+            <button
+              type="button"
+              onClick={() => setShowContactModal(true)}
+              className="w-full sm:w-auto px-6 py-4 rounded-full text-sm font-bold text-gray-300 bg-white/5 hover:bg-white/10 hover:text-white transition-colors border border-white/10 text-center cursor-pointer"
             >
-              Contact Engineering Team
-            </a>
+              Contact 10Apples
+            </button>
           </div>
         </div>
       </section>
@@ -1626,9 +1804,6 @@ export default function Home() {
             <a href="#engineering" className="hover:text-gray-900 transition-colors">
               Engineering Specs
             </a>
-            <Link to="/dashboard" className="text-orange-600 hover:text-orange-700 transition-colors">
-              Admin Portal
-            </Link>
           </div>
         </div>
       </footer>
@@ -1668,6 +1843,12 @@ export default function Home() {
           />
         );
       })()}
+
+      <ContactInquiryModal
+        isOpen={showContactModal}
+        onClose={() => setShowContactModal(false)}
+        source="homepage-cta"
+      />
     </div>
   );
 }

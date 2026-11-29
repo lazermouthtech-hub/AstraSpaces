@@ -2,12 +2,14 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User account profile for 10Apples modular home clients",
+      "description": "User account profile for 10Apples modular home clients and authorized staff",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "Firebase Auth UID of the user"
+          "description": "Firebase Auth UID of the user",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "fullName": {
           "type": "string",
@@ -26,16 +28,38 @@
         },
         "role": {
           "type": "string",
-          "enum": ["customer", "admin"],
+          "enum": ["customer", "sales_advisor", "operations_manager", "admin", "super_admin"],
           "description": "Account authorization role"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "suspended"],
+          "description": "Account lifecycle status"
+        },
+        "department": {
+          "type": "string",
+          "description": "Staff department or team unit",
+          "maxLength": 64
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Staff role title",
+          "maxLength": 64
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "Last sign-in timestamp",
+          "maxLength": 64
         },
         "createdAt": {
           "type": "string",
-          "description": "Account registration timestamp"
+          "description": "Account registration timestamp",
+          "maxLength": 64
         },
         "updatedAt": {
           "type": "string",
-          "description": "Profile last updated timestamp"
+          "description": "Profile last updated timestamp",
+          "maxLength": 64
         }
       },
       "required": ["id", "fullName", "email"]
@@ -47,11 +71,15 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier of the project"
+          "description": "Unique identifier of the project",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "userId": {
           "type": "string",
-          "description": "Owner user UID"
+          "description": "Owner user UID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "name": {
           "type": "string",
@@ -79,7 +107,8 @@
         },
         "savedAt": {
           "type": "string",
-          "description": "Save timestamp"
+          "description": "Save timestamp",
+          "maxLength": 64
         },
         "state": {
           "type": "object",
@@ -87,6 +116,301 @@
         }
       },
       "required": ["id", "userId", "modelId", "totalPrice", "savedAt"]
+    },
+    "AdminUserRecord": {
+      "title": "AdminUserRecord",
+      "description": "Authorized admin or staff operator record for RBAC verification",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Admin record document identifier (Firebase UID when linked)",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Linked Firebase Auth UID if known",
+          "maxLength": 128
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Administrator display name",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified administrator email address",
+          "maxLength": 256
+        },
+        "role": {
+          "type": "string",
+          "enum": ["sales_advisor", "operations_manager", "admin", "super_admin"],
+          "description": "Staff role tier"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "suspended"],
+          "description": "Admin account activation status"
+        },
+        "department": {
+          "type": "string",
+          "description": "Operational department",
+          "maxLength": 64
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Role title",
+          "maxLength": 64
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular capability flags"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Email of administrator who provisioned this account",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Last modification timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "fullName", "email", "role", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformUserMember": {
+      "title": "PlatformUserMember",
+      "description": "Admin-managed directory record for both staff administrators and customer accounts",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Directory member identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Linked Firebase Auth UID when registered",
+          "maxLength": 128
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full display name",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Account email address",
+          "maxLength": 256
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number",
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "sales_advisor", "operations_manager", "admin", "super_admin"],
+          "description": "Platform access role"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "invited", "suspended"],
+          "description": "Account status"
+        },
+        "department": {
+          "type": "string",
+          "description": "Optional department name",
+          "maxLength": 64
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Optional job title",
+          "maxLength": 64
+        },
+        "authMethod": {
+          "type": "string",
+          "enum": ["google", "passkey", "hybrid"],
+          "description": "Sign-in method configured for account"
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular staff permission toggles"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Internal admin notes",
+          "maxLength": 512
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Admin email that added or updated this member",
+          "maxLength": 256
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "description": "Latest sign-in timestamp",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Record creation timestamp",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Record update timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "fullName", "email", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminAuditEntry": {
+      "title": "AdminAuditEntry",
+      "description": "Immutable security & user management audit log event",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique audit entry identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "description": "Email of administrator performing action",
+          "maxLength": 256
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Name of administrator performing action",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "description": "Action category identifier",
+          "maxLength": 64
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Target user or admin email",
+          "maxLength": 256
+        },
+        "targetName": {
+          "type": "string",
+          "description": "Target user or admin name",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable audit event summary",
+          "maxLength": 512
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Event timestamp",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "actorEmail", "action", "targetEmail", "summary", "timestamp"]
+    },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Customer inquiry submitted via Contact 10Apples form for admin portal review",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique inquiry reference identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name of the prospective customer",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Contact email address",
+          "minLength": 3,
+          "maxLength": 256,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone or WhatsApp contact number",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "topic": {
+          "type": "string",
+          "description": "Inquiry subject category",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "description": "Detailed project question or message",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "interestedModelId": {
+          "type": "string",
+          "description": "Selected modular home model ID if specified",
+          "maxLength": 64
+        },
+        "interestedModelName": {
+          "type": "string",
+          "description": "Selected modular home model display name",
+          "maxLength": 128
+        },
+        "location": {
+          "type": "string",
+          "description": "Target delivery city, region, or country",
+          "maxLength": 128
+        },
+        "source": {
+          "type": "string",
+          "description": "Submission entrypoint identifier",
+          "maxLength": 64
+        },
+        "submitterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID if submitted while signed in",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "in_review", "contacted", "resolved"],
+          "description": "Admin triage workflow status"
+        },
+        "adminNotes": {
+          "type": "string",
+          "description": "Internal admin follow-up notes",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": ["id", "fullName", "email", "phone", "topic", "message", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -101,6 +425,30 @@
         "$ref": "#/entities/SavedProject"
       },
       "description": "Custom modular home designs created and saved by the user"
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUserRecord"
+      },
+      "description": "Trusted administrator records indexed by UID or record ID"
+    },
+    "/platform_users/{memberId}": {
+      "schema": {
+        "$ref": "#/entities/PlatformUserMember"
+      },
+      "description": "Unified platform directory managed by administrators"
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AdminAuditEntry"
+      },
+      "description": "Immutable administrative audit trail for user and role changes"
+    },
+    "/contact_inquiries/{inquiryId}": {
+      "schema": {
+        "$ref": "#/entities/ContactInquiry"
+      },
+      "description": "Customer inquiries submitted from the Contact 10Apples homepage form for admin portal review"
     }
   }
 }

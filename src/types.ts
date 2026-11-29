@@ -464,14 +464,33 @@ export interface OrderFinancingDetails {
 export interface PaymentMilestoneItem {
   id: string;
   stageNumber: number;
-  stageKey: 'house_manufacturing' | 'international_freight' | 'clearing_transport' | 'installation';
+  stageKey: 'house_manufacturing' | 'international_freight' | 'clearing_transport' | 'installation' | string;
   title: string;
   timing: string;
   triggerEvent: string;
   amount: number;
+  paidAmount?: number;
   description: string;
   isHouseSeparate?: boolean;
-  status: 'paid' | 'due_now' | 'upcoming';
+  dueWindowDays?: number;
+  escrowProtected?: boolean;
+  colorTheme?: 'orange' | 'blue' | 'amber' | 'emerald' | 'slate';
+  status: 'paid' | 'partial' | 'due_now' | 'upcoming';
+}
+
+export interface OrderPaymentTransaction {
+  id: string;
+  orderId: string;
+  amountUsd: number;
+  currencyAtPayment: string;
+  channel: string;
+  reference: string;
+  milestoneId?: string;
+  milestoneTitle?: string;
+  note?: string;
+  status: 'confirmed';
+  recordedAt: string;
+  recordedBy: string;
 }
 
 export type LogisticsFeeCategory =
@@ -521,6 +540,8 @@ export interface OrderPricing {
   totalPrice: number;
   depositDue: number;
   depositPaid: boolean;
+  amountPaidUsd?: number;
+  paymentHistory?: OrderPaymentTransaction[];
   currency: string;
   paymentOption?: PaymentOptionType;
   paymentMilestones?: PaymentMilestoneItem[];
@@ -618,7 +639,246 @@ export interface UserAccount {
   email: string;
   phone?: string;
   password?: string;
+  role?: PlatformRole;
+  status?: PlatformAccountStatus;
   createdAt: string;
   savedProjects: UserSavedProject[];
 }
 
+export type MilestoneStageAllocationMode =
+  | 'house_total'
+  | 'freight_stage'
+  | 'clearing_stage'
+  | 'installation_stage'
+  | 'percent_of_turnkey'
+  | 'percent_of_house'
+  | 'fixed_usd';
+
+export interface PaymentPlanMethodConfig {
+  id: PaymentOptionType;
+  isEnabled: boolean;
+  showInCostBuildup: boolean;
+  title: string;
+  shortLabel: string;
+  badgeText: string;
+  description: string;
+  summarySubtitle: string;
+  ctaButtonLabel: string;
+  displayOrder: number;
+  minOrderUsd: number;
+  recommended?: boolean;
+}
+
+export interface MilestoneStageTemplate {
+  id: string;
+  stageNumber: number;
+  stageKey: 'house_manufacturing' | 'international_freight' | 'clearing_transport' | 'installation' | string;
+  title: string;
+  shortLabel: string;
+  timing: string;
+  triggerEvent: string;
+  description: string;
+  allocationMode: MilestoneStageAllocationMode;
+  allocationValue: number;
+  dueWindowDays: number;
+  escrowProtected: boolean;
+  isHouseSeparate: boolean;
+  enabled: boolean;
+  colorTheme: 'orange' | 'blue' | 'amber' | 'emerald' | 'slate';
+}
+
+export interface FullPaymentPlanSettings {
+  discountPercent: number;
+  discountLabel: string;
+  processingFeeUsd: number;
+  priorityProductionDaysSaved: number;
+  badgeLabel: string;
+  invoiceTermsNote: string;
+  includedBenefits: string[];
+}
+
+export interface PartnerBankConfig {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  enabled: boolean;
+  ghsAnnualRate: number;
+  usdAnnualRate: number;
+  minTenureYears: number;
+  maxTenureYears: number;
+  minDownPaymentPct: number;
+  allowedEmploymentTypes: string[];
+  forwardingEmail?: string;
+  processingTimeLabel?: string;
+  badgeText?: string;
+}
+
+export interface EmploymentProfileOption {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface BankMortgageProgramConfig {
+  financingNotice: string;
+  costBuildupSummary: string;
+  costBuildupBadge: string;
+  defaultGhsAnnualRate: number;
+  defaultUsdAnnualRate: number;
+  tenurePresets: number[];
+  downPaymentPresets: number[];
+  defaultTenureYears: number;
+  defaultDownPaymentPct: number;
+  allowPreApprovalForwarding: boolean;
+  defaultPreApprovalChecked: boolean;
+  partnerBanks: PartnerBankConfig[];
+  employmentProfiles: EmploymentProfileOption[];
+  preQualificationRequirements: string[];
+}
+
+export interface GovHousingSchemeConfig {
+  id: string;
+  title: string;
+  sponsor: string;
+  rateLabel: string;
+  description: string;
+  badge: string;
+  eligibility: string;
+  ghsAnnualRate: number;
+  usdAnnualRate: number;
+  downPaymentPct: number;
+  tenureYears: number;
+  enabled: boolean;
+}
+
+export interface GovSchemeProgramConfig {
+  financingNotice: string;
+  defaultGhsAnnualRate: number;
+  defaultUsdAnnualRate: number;
+  defaultDownPaymentPct: number;
+  defaultTenureYears: number;
+  showSavingsComparison: boolean;
+  applicantIdLabel: string;
+  applicantIdPlaceholder: string;
+  applicantIdRequired: boolean;
+  allowSubsidyScreening: boolean;
+  defaultSubsidyScreeningChecked: boolean;
+  schemes: GovHousingSchemeConfig[];
+}
+
+export interface PaymentChannelOption {
+  id: string;
+  label: string;
+  details: string;
+  enabled: boolean;
+}
+
+export interface DepositAndEscrowPolicy {
+  isRefundable: boolean;
+  refundPolicyBadge: string;
+  refundPolicyNotice: string;
+  slotHoldDays: number;
+  creditDepositToStageOne: boolean;
+  acceptedChannels: PaymentChannelOption[];
+}
+
+export interface PaymentPlansConfig {
+  defaultPlanId: PaymentOptionType;
+  plans: Record<PaymentOptionType, PaymentPlanMethodConfig>;
+  depositPolicy: DepositAndEscrowPolicy;
+  milestoneStages: MilestoneStageTemplate[];
+  fullPayment: FullPaymentPlanSettings;
+  bankMortgage: BankMortgageProgramConfig;
+  govScheme: GovSchemeProgramConfig;
+}
+
+export type PlatformRole =
+  | 'customer'
+  | 'sales_advisor'
+  | 'operations_manager'
+  | 'admin'
+  | 'super_admin';
+
+export type PlatformAccountStatus = 'active' | 'invited' | 'suspended';
+
+export type PlatformAuthMethod = 'google' | 'passkey' | 'hybrid';
+
+export interface AdminPermissions {
+  manageOrders: boolean;
+  manageCatalog: boolean;
+  managePricing: boolean;
+  manageUsers: boolean;
+  manageBranding: boolean;
+}
+
+export interface PlatformUserRecord {
+  id: string;
+  uid?: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: PlatformRole;
+  status: PlatformAccountStatus;
+  department?: string;
+  jobTitle?: string;
+  authMethod: PlatformAuthMethod;
+  portalPasskey?: string;
+  permissions: AdminPermissions;
+  notes?: string;
+  isProtectedOwner?: boolean;
+  createdBy?: string;
+  lastLoginAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminSessionInfo {
+  id: string;
+  uid?: string;
+  fullName: string;
+  email: string;
+  role: PlatformRole;
+  permissions: AdminPermissions;
+  authType: 'master_key' | 'passkey' | 'google';
+  signedInAt: string;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorEmail: string;
+  actorName?: string;
+  action:
+    | 'user_added'
+    | 'user_updated'
+    | 'role_changed'
+    | 'status_changed'
+    | 'passkey_reset'
+    | 'user_removed'
+    | 'master_key_updated';
+  targetEmail: string;
+  targetName?: string;
+  summary: string;
+  timestamp: string;
+}
+
+export type ContactInquiryStatus = 'new' | 'in_review' | 'contacted' | 'resolved';
+
+export interface ContactInquiry {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  topic: string;
+  message: string;
+  interestedModelId?: string;
+  interestedModelName?: string;
+  location?: string;
+  source?: string;
+  submitterUid?: string;
+  status: ContactInquiryStatus;
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+  syncedToCloud?: boolean;
+}

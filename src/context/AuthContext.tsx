@@ -88,8 +88,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (user) {
         try {
           const account = await syncUserProfileToFirestore(user);
-          setCurrentUserState(account);
-          setCurrentUser(account);
+          if (account.status === 'suspended') {
+            await signOut(auth);
+            setCurrentUserState(null);
+            setCurrentUser(null);
+          } else {
+            setCurrentUserState(account);
+            setCurrentUser(account);
+          }
         } catch (e) {
           console.error('Error syncing user onAuthStateChanged', e);
         }
@@ -114,6 +120,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await signInWithPopup(auth, googleProvider);
       const account = await syncUserProfileToFirestore(res.user);
+
+      if (account.status === 'suspended') {
+        await signOut(auth);
+        return {
+          success: false,
+          error: 'This account has been suspended by an administrator. Contact support.',
+        };
+      }
       
       if (projectToSave) {
         const savedProject = await saveProjectDocumentToFirestore(res.user.uid, projectToSave);
@@ -149,6 +163,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const pass = password || 'welcome123';
       const res = await signInWithEmailAndPassword(auth, email.trim(), pass);
       const account = await syncUserProfileToFirestore(res.user);
+
+      if (account.status === 'suspended') {
+        await signOut(auth);
+        return {
+          success: false,
+          error: 'This account has been suspended by an administrator. Contact support.',
+        };
+      }
 
       if (projectToSave) {
         const savedProject = await saveProjectDocumentToFirestore(res.user.uid, projectToSave);

@@ -2,7 +2,7 @@ import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { HomeModelId } from '../types';
 import { BASE_MODELS } from '../data/models';
-import { RotateCcw, DollarSign, Globe, LayoutDashboard, Home, ChevronDown, User, LogIn, Clock, Check, X, Box, Sparkles } from 'lucide-react';
+import { RotateCcw, DollarSign, Globe, Home, ChevronDown, User, LogIn, Clock, Check, X, Box, Sparkles } from 'lucide-react';
 import { useAppConfig } from '../context/AppConfigContext';
 import {
   formatCurrency,
@@ -499,27 +499,32 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <User className="w-3.5 h-3.5 text-gray-500 group-hover:text-orange-600 transition-colors" />
             <span className="hidden md:inline font-bold">Dashboard</span>
-            {timerSecondsRemaining !== undefined && timerSecondsRemaining > 0 && timerSecondsRemaining <= 240 && (
+            {timerSecondsRemaining !== undefined && timerSecondsRemaining >= 0 && timerSecondsRemaining <= 240 && (
               <span
-                className="hidden lg:inline-flex items-center gap-1 text-[10px] font-mono text-orange-600 font-extrabold bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200/80"
-                title="Auto-save timer active (prompts at 4 minutes). Click to save to dashboard."
+                onClick={(e) => {
+                  if (onOpenAuthModal) {
+                    e.stopPropagation();
+                    onOpenAuthModal();
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-orange-600 font-extrabold bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/80 transition-colors"
+                title={
+                  timerSecondsRemaining > 0
+                    ? `Register or login prompt in ${Math.floor(timerSecondsRemaining / 60)}:${(timerSecondsRemaining % 60).toString().padStart(2, '0')} — click to sign in or register`
+                    : 'Click to register or log in to save your project'
+                }
               >
                 <Clock className="w-2.5 h-2.5 animate-pulse text-orange-500" />
-                <span>{Math.floor(timerSecondsRemaining / 60)}:{(timerSecondsRemaining % 60).toString().padStart(2, '0')}</span>
+                <span>
+                  {timerSecondsRemaining > 0
+                    ? `${Math.floor(timerSecondsRemaining / 60)}:${(timerSecondsRemaining % 60).toString().padStart(2, '0')}`
+                    : '0:00'}
+                </span>
               </span>
             )}
           </button>
         )}
 
-        {/* Admin Dashboard Navigation - Desktop Only */}
-        <Link
-          to="/dashboard"
-          className="hidden xl:flex p-2 text-gray-500 hover:text-gray-950 hover:bg-gray-100 rounded-full transition-colors items-center gap-1.5 text-xs font-bold shrink-0"
-          title="Admin Orders & Queue"
-        >
-          <LayoutDashboard className="w-4 h-4 text-orange-600" />
-          <span className="text-[11px] text-gray-600">Admin</span>
-        </Link>
 
         {/* Finalize Build CTA Button */}
         {onOpenReserve && (

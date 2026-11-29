@@ -2,14 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Default deny catch-all
+    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Common security helper primitives
+    // Core authentication and validation primitives
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -28,15 +32,51 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // User profile validation
-    function isValidUserProfile(data) {
+    // Bootstrapped primary platform owner (zero-read token check for safe list queries)
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'jude@10apples.com' ||
+        request.auth.token.email == 'lazermouthtech@gmail.com'
+      );
+    }
+
+    // Single-doc RBAC admin check (bootstrapped owner or active delegated admin doc)
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['customer', 'sales_advisor', 'operations_manager', 'admin', 'super_admin'];
+    }
+
+    function isValidAdminRole(role) {
+      return role in ['sales_advisor', 'operations_manager', 'admin', 'super_admin'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['active', 'invited', 'suspended'];
+    }
+
+    // User profile schema validation
+    function isValidUserProfile(data, expectedUserId) {
       return data.keys().hasAll(['id', 'fullName', 'email']) &&
-        data.keys().hasOnly(['id', 'fullName', 'email', 'phone', 'role', 'createdAt', 'updatedAt']) &&
-        data.id is string && data.id == request.auth.uid &&
+        data.keys().hasOnly([
+          'id', 'fullName', 'email', 'phone', 'role', 'status',
+          'department', 'jobTitle', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == expectedUserId && data.id.size() <= 128 &&
         data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 128 &&
         data.email is string && data.email.size() > 3 && data.email.size() <= 256 &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
-        (!('role' in data) || data.role == 'customer') &&
+        (!('role' in data) || (data.role is string && isValidRole(data.role))) &&
+        (!('status' in data) || (data.status is string && isValidStatus(data.status))) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 64)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 64)) &&
+        (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64)) &&
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
@@ -44,31 +84,212 @@ service cloud.firestore {
     // Saved project configuration validation
     function isValidSavedProject(data) {
       return data.keys().hasAll(['id', 'userId', 'modelId', 'totalPrice', 'savedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'name', 'modelId', 'modelName',
+          'totalPrice', 'currency', 'savedAt', 'state'
+        ]) &&
         data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.userId is string && data.userId == request.auth.uid &&
+        data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
         data.modelId is string && data.modelId.size() > 0 && data.modelId.size() <= 64 &&
         data.totalPrice is number && data.totalPrice >= 0 &&
         data.savedAt is string && data.savedAt.size() <= 64 &&
         (!('name' in data) || (data.name is string && data.name.size() <= 128)) &&
         (!('modelName' in data) || (data.modelName is string && data.modelName.size() <= 128)) &&
-        (!('currency' in data) || (data.currency is string && data.currency.size() <= 10));
+        (!('currency' in data) || (data.currency is string && data.currency.size() <= 10)) &&
+        (!('state' in data) || data.state is map);
+    }
+
+    // Admin registry validation
+    function isValidAdminRecord(data, expectedId) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'fullName', 'email', 'role', 'status',
+          'department', 'jobTitle', 'permissions', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == expectedId && data.id.size() <= 128 &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 128 &&
+        data.email is string && data.email.size() > 3 && data.email.size() <= 256 &&
+        data.role is string && isValidAdminRole(data.role) &&
+        data.status is string && isValidStatus(data.status) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 64)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 64)) &&
+        (!('permissions' in data) || data.permissions is map) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 256)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Unified platform user directory validation
+    function isValidPlatformMember(data, expectedId) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'fullName', 'email', 'phone', 'role', 'status',
+          'department', 'jobTitle', 'authMethod', 'permissions', 'notes',
+          'createdBy', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == expectedId && data.id.size() <= 128 &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 128 &&
+        data.email is string && data.email.size() > 3 && data.email.size() <= 256 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.role is string && isValidRole(data.role) &&
+        data.status is string && isValidStatus(data.status) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 64)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 64)) &&
+        (!('authMethod' in data) || (data.authMethod in ['google', 'passkey', 'hybrid'])) &&
+        (!('permissions' in data) || data.permissions is map) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 512)) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 256)) &&
+        (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Immutable admin audit log entry validation
+    function isValidAuditEntry(data, expectedId) {
+      return data.keys().hasAll(['id', 'actorEmail', 'action', 'targetEmail', 'summary', 'timestamp']) &&
+        data.keys().hasOnly(['id', 'actorEmail', 'actorName', 'action', 'targetEmail', 'targetName', 'summary', 'timestamp']) &&
+        data.id is string && data.id == expectedId && data.id.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() > 3 && data.actorEmail.size() <= 256 &&
+        (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 128)) &&
+        data.action is string && data.action.size() > 0 && data.action.size() <= 64 &&
+        data.targetEmail is string && data.targetEmail.size() > 3 && data.targetEmail.size() <= 256 &&
+        (!('targetName' in data) || (data.targetName is string && data.targetName.size() <= 128)) &&
+        data.summary is string && data.summary.size() > 0 && data.summary.size() <= 512 &&
+        data.timestamp is string && data.timestamp.size() <= 64;
     }
 
     // User profile documents
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if false; // Disallow querying users collection broadly
-      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
-      allow update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) && incoming().id == existing().id;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(userId) && isValidUserProfile(incoming(), userId) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          (!('role' in incoming()) || incoming().role == 'customer') &&
+          (!('status' in incoming()) || incoming().status == 'active')
+        )
+      );
+      allow update: if isValidId(userId) && isValidUserProfile(incoming(), userId) &&
+        incoming().id == existing().id && (
+        isAdmin() || (
+          isOwner(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'lastLoginAt', 'updatedAt'])
+        )
+      );
       allow delete: if false;
 
       // User's saved custom 3D house projects
       match /projects/{projectId} {
-        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow get: if isValidId(userId) && isValidId(projectId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(projectId) && isValidSavedProject(incoming()) && incoming().userId == userId;
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(projectId) && isValidSavedProject(incoming()) && incoming().userId == userId && incoming().id == existing().id;
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(projectId);
       }
+    }
+
+    // Trusted Admin RBAC registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminId) && isAdmin() && isValidAdminRecord(incoming(), adminId);
+      allow update: if isValidId(adminId) && isAdmin() && isValidAdminRecord(incoming(), adminId) && incoming().id == existing().id;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // Unified Admin-Managed Platform Directory (Users & Admins)
+    match /platform_users/{memberId} {
+      allow get: if isValidId(memberId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().email == request.auth.token.email)
+      );
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(memberId) && isAdmin() && isValidPlatformMember(incoming(), memberId);
+      allow update: if isValidId(memberId) && isAdmin() && isValidPlatformMember(incoming(), memberId) && incoming().id == existing().id;
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // Immutable Administrative Audit Logs
+    match /admin_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditEntry(incoming(), logId);
+      allow update, delete: if false;
+    }
+
+    function isValidInquiryStatus(status) {
+      return status in ['new', 'in_review', 'contacted', 'resolved'];
+    }
+
+    function isValidEmailFormat(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 256 &&
+        email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidContactInquiryCreate(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'email', 'phone', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fullName', 'email', 'phone', 'topic', 'message',
+          'interestedModelId', 'interestedModelName', 'location', 'source', 'submitterUid',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == expectedId && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 128 &&
+        isValidEmailFormat(data.email) &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 32 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        (!('interestedModelId' in data) || (data.interestedModelId is string && data.interestedModelId.size() <= 64)) &&
+        (!('interestedModelName' in data) || (data.interestedModelName is string && data.interestedModelName.size() <= 128)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 128)) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 64)) &&
+        (!('submitterUid' in data) || (data.submitterUid is string && data.submitterUid.size() <= 128 && (!isSignedIn() || data.submitterUid == request.auth.uid))) &&
+        data.status == 'new' &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidContactInquiryUpdate(data, prev, expectedId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'email', 'phone', 'topic', 'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fullName', 'email', 'phone', 'topic', 'message',
+          'interestedModelId', 'interestedModelName', 'location', 'source', 'submitterUid',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == expectedId && data.id == prev.id && data.id.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 128 &&
+        isValidEmailFormat(data.email) &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 32 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        (!('interestedModelId' in data) || (data.interestedModelId is string && data.interestedModelId.size() <= 64)) &&
+        (!('interestedModelName' in data) || (data.interestedModelName is string && data.interestedModelName.size() <= 128)) &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 128)) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 64)) &&
+        (!('submitterUid' in data) || (data.submitterUid is string && data.submitterUid.size() <= 128)) &&
+        data.status is string && isValidInquiryStatus(data.status) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000)) &&
+        data.createdAt == prev.createdAt &&
+        data.updatedAt == request.time;
+    }
+
+    // Contact 10Apples customer inquiries (public create, strictly admin-isolated read/triage)
+    match /contact_inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(inquiryId) && isValidContactInquiryCreate(incoming(), inquiryId);
+      allow update: if isValidId(inquiryId) && isAdmin() &&
+        isValidContactInquiryUpdate(incoming(), existing(), inquiryId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+      allow delete: if isValidId(inquiryId) && isAdmin();
     }
   }
 }

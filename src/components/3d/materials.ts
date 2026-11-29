@@ -2498,9 +2498,6 @@ export function createMaterialLibrary(
       clearcoat: floorClearcoat,
       clearcoatRoughness: 0.04,
       side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
     }),
     roofMaterial: new THREE.MeshStandardMaterial({
       map: createDarkRoofTexture(),
@@ -2841,9 +2838,6 @@ export function createMaterialLibrary(
       color: new THREE.Color('#b48256'),
       roughness: 0.40,
       metalness: 0.05,
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
     }),
     woodgrainSteelMaterial: new THREE.MeshStandardMaterial({
       map: createProceduralPlankTexture('#854d0e', '#593006'),

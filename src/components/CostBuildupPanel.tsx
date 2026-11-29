@@ -11,6 +11,11 @@ import {
 import { formatCurrency as formatCurrencyUtil } from '../utils/currency';
 import { getItemPriceForModel, getItemUnitSpec } from '../utils/pricingCalculator';
 import { computeLogisticsBreakdown, getLogisticsPreset } from '../utils/logisticsPricing';
+import {
+  buildMilestoneSchedule,
+  computeFullPaymentPricing,
+  mergePaymentPlansConfig,
+} from '../utils/paymentPlans';
 import { DoorWindowDiagram } from './ConfiguratorPanel';
 import {
   DollarSign,
@@ -66,6 +71,19 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
     'all' | 'Room Doors' | 'Bathroom Doors' | 'Entrance Doors' | 'Windows'
   >('all');
   const { config } = useAppConfig();
+  const paymentPlansCfg = mergePaymentPlansConfig(config.paymentPlans);
+  const showMilestoneInDrawer =
+    paymentPlansCfg.plans.milestone.isEnabled && paymentPlansCfg.plans.milestone.showInCostBuildup;
+  const showFullInDrawer =
+    paymentPlansCfg.plans.full.isEnabled && paymentPlansCfg.plans.full.showInCostBuildup;
+  const effectiveDrawerPlan: 'milestone' | 'full' =
+    paymentOption === 'milestone' && showMilestoneInDrawer
+      ? 'milestone'
+      : paymentOption === 'full' && showFullInDrawer
+      ? 'full'
+      : showMilestoneInDrawer
+      ? 'milestone'
+      : 'full';
 
   const currentModel =
     config.models?.find((m: any) => m.id === state.modelId) ||
@@ -180,6 +198,16 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
   const installationCost = logisticsBreakdown.installationPermitsStageUsd;
   const sitePrepCost = clearingTransportCost + installationCost;
   const turnkeyTotal = grandTotal + freightCost + sitePrepCost;
+  const resolvedMilestones = buildMilestoneSchedule(paymentPlansCfg, {
+    houseTotalUsd: grandTotal,
+    freightUsd: freightCost,
+    clearingUsd: clearingTransportCost,
+    installationUsd: installationCost,
+    turnkeyTotalUsd: turnkeyTotal,
+  });
+  const fullPaymentPricing = computeFullPaymentPricing(paymentPlansCfg, turnkeyTotal);
+  const displayedTurnkeyPackageTotal =
+    effectiveDrawerPlan === 'full' ? fullPaymentPricing.finalTotalUsd : turnkeyTotal;
 
   const formatCurrency = (val: number, opts?: { showPlus?: boolean }) => {
     return formatCurrencyUtil(val, config.currency, {
@@ -277,15 +305,20 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
             {config.branding?.brandName || '10Apples'} factory build cost · Freight &amp; foundation fees calculated at checkout
           </div>
 
-          <div className="mt-2.5 pt-2.5 border-t border-gray-200 flex items-center justify-between gap-2 text-xs">
-            <span className="text-gray-500 font-medium truncate">Financing Options</span>
-            <span className="font-bold text-orange-800 text-[11px] bg-orange-50 px-2 py-0.5 rounded-md border border-orange-200 shrink-0">
-              Supporting Banks
-            </span>
-          </div>
-          <div className="text-[10px] text-gray-500 mt-1 leading-snug">
-            Financing options are managed entirely by our supporting banks. We do not provide monthly financing on our platform.
-          </div>
+          {(paymentPlansCfg.plans.bank_mortgage.isEnabled ||
+            paymentPlansCfg.plans.gov_scheme.isEnabled) && (
+            <>
+              <div className="mt-2.5 pt-2.5 border-t border-gray-200 flex items-center justify-between gap-2 text-xs">
+                <span className="text-gray-500 font-medium truncate">Financing Options</span>
+                <span className="font-bold text-orange-800 text-[11px] bg-orange-50 px-2 py-0.5 rounded-md border border-orange-200 shrink-0">
+                  {paymentPlansCfg.bankMortgage.costBuildupBadge || 'Supporting Banks'}
+                </span>
+              </div>
+              <div className="text-[10px] text-gray-500 mt-1 leading-snug">
+                {paymentPlansCfg.bankMortgage.costBuildupSummary}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Itemized Buildup List */}
@@ -893,7 +926,9 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
               Payment &amp; Turnkey Plan
             </span>
             <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-orange-100 text-orange-800 border border-orange-200 shrink-0">
-              {paymentOption === 'milestone' ? '4 Milestones' : 'Full Invoice'}
+              {effectiveDrawerPlan === 'milestone'
+                ? paymentPlansCfg.plans.milestone.badgeText || `${resolvedMilestones.length} Milestones`
+                : paymentPlansCfg.plans.full.badgeText || 'Full Invoice'}
             </span>
           </div>
 
@@ -920,43 +955,55 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
         {isPaymentRevealed && (
           <div className="space-y-2 pt-1 animate-in fade-in duration-200">
             {/* Payment Plan Selector Tabs */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[10px] text-gray-500 font-bold uppercase tracking-wider">
-                <span>Select Plan</span>
-                <span className="text-orange-700 normal-case font-semibold">
-                  {paymentOption === 'milestone' ? 'Pay stage by stage' : 'Single lump-sum invoice'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl border border-gray-200/80 text-xs font-bold">
-                <div
-                  onClick={() => setPaymentOption('milestone')}
-                  className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center truncate ${
-                    paymentOption === 'milestone'
-                      ? 'bg-white text-gray-900 shadow-xs font-black'
-                      : 'text-gray-500 hover:text-gray-800'
-                  }`}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <span>Milestone Plan</span>
+            {(showMilestoneInDrawer || showFullInDrawer) && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-gray-500 font-bold uppercase tracking-wider">
+                  <span>Select Plan</span>
+                  <span className="text-orange-700 normal-case font-semibold">
+                    {effectiveDrawerPlan === 'milestone'
+                      ? paymentPlansCfg.plans.milestone.summarySubtitle
+                      : paymentPlansCfg.plans.full.summarySubtitle}
+                  </span>
                 </div>
                 <div
-                  onClick={() => setPaymentOption('full')}
-                  className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center truncate ${
-                    paymentOption === 'full'
-                      ? 'bg-white text-gray-900 shadow-xs font-black'
-                      : 'text-gray-500 hover:text-gray-800'
+                  className={`grid gap-1 p-1 bg-gray-100 rounded-xl border border-gray-200/80 text-xs font-bold ${
+                    showMilestoneInDrawer && showFullInDrawer ? 'grid-cols-2' : 'grid-cols-1'
                   }`}
-                  role="button"
-                  tabIndex={0}
                 >
-                  <span>Full Payment</span>
+                  {showMilestoneInDrawer && (
+                    <div
+                      onClick={() => setPaymentOption('milestone')}
+                      className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center truncate ${
+                        effectiveDrawerPlan === 'milestone'
+                          ? 'bg-white text-gray-900 shadow-xs font-black'
+                          : 'text-gray-500 hover:text-gray-800'
+                      }`}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <span>{paymentPlansCfg.plans.milestone.shortLabel || 'Milestone Plan'}</span>
+                    </div>
+                  )}
+                  {showFullInDrawer && (
+                    <div
+                      onClick={() => setPaymentOption('full')}
+                      className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center truncate ${
+                        effectiveDrawerPlan === 'full'
+                          ? 'bg-white text-gray-900 shadow-xs font-black'
+                          : 'text-gray-500 hover:text-gray-800'
+                      }`}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <span>{paymentPlansCfg.plans.full.shortLabel || 'Full Payment'}</span>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Milestone Schedule or Full Payment Summary */}
-            {paymentOption === 'milestone' ? (
+            {effectiveDrawerPlan === 'milestone' ? (
               <div className="space-y-1.5 p-2.5 rounded-xl bg-orange-50/40 border border-orange-200/80 text-xs">
                 <div className="flex items-center justify-between text-[11px] font-black text-orange-950 uppercase tracking-wider">
                   <span>Milestone Schedule</span>
@@ -966,65 +1013,77 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
                 </div>
 
                 <div className="space-y-1 text-[11px]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-gray-700 font-semibold truncate">1. 🏠 House Build (Separate):</span>
-                    <span className="font-mono font-bold text-gray-950 shrink-0">{formatCurrency(grandTotal)}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-400 pl-4 pb-0.5">
-                    ↳ Paid separately upfront to start manufacturing
-                  </div>
-
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-gray-700 font-semibold truncate">2. 🚢 Int'l Freight &amp; Insurance:</span>
-                    <span className="font-mono font-bold text-gray-950 shrink-0">{formatCurrency(freightCost)}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-400 pl-4 pb-0.5">
-                    ↳ Paid after factory finishes manufacturing
-                  </div>
-
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-gray-700 font-semibold truncate">3. 🚚 Customs &amp; Local Logistics:</span>
-                    <span className="font-mono font-bold text-gray-950 shrink-0">{formatCurrency(clearingTransportCost)}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-400 pl-4 pb-0.5">
-                    ↳ Paid when container arrives at destination port
-                  </div>
-
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-gray-700 font-semibold truncate">4. 🏗️ Site Prep, Permits &amp; Install:</span>
-                    <span className="font-mono font-bold text-gray-950 shrink-0">{formatCurrency(installationCost)}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-400 pl-4 pb-0.5">
-                    ↳ Paid upon arrival on site for installation
-                  </div>
+                  {resolvedMilestones.map((ms, idx) => (
+                    <React.Fragment key={ms.id}>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-gray-700 font-semibold truncate">
+                          {idx + 1}. {ms.title.replace(/^\d+\.\s*/, '')}:
+                        </span>
+                        <span className="font-mono font-bold text-gray-950 shrink-0 tabular-nums">
+                          {formatCurrency(ms.amount)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-gray-400 pl-4 pb-0.5 truncate">
+                        ↳ {ms.timing}
+                      </div>
+                    </React.Fragment>
+                  ))}
                 </div>
 
                 <div className="flex items-center justify-between pt-1.5 border-t border-orange-200/80 font-bold text-xs text-orange-950">
                   <span>Total Turnkey Package:</span>
-                  <span className="font-mono text-orange-900 font-black">{formatCurrency(turnkeyTotal)}</span>
+                  <span className="font-mono text-orange-900 font-black tabular-nums">
+                    {formatCurrency(turnkeyTotal)}
+                  </span>
                 </div>
               </div>
             ) : (
               <div className="space-y-1.5 p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs">
                 <div className="flex items-center justify-between text-[11px] font-black text-gray-900 uppercase tracking-wider">
-                  <span>Full Turnkey Payment</span>
+                  <span>{paymentPlansCfg.plans.full.title}</span>
                   <span className="font-mono text-[9px] bg-white px-1.5 py-0.2 rounded font-bold border border-gray-200 text-gray-700">
-                    Single Invoice
+                    {paymentPlansCfg.fullPayment.badgeLabel || 'Single Invoice'}
                   </span>
                 </div>
                 <div className="space-y-1 text-[11px]">
                   <div className="flex items-center justify-between">
-                    <span className="text-gray-600">House Build{taxAmount > 0 ? ` + Taxes (${taxRate}%)` : ''}:</span>
-                    <span className="font-mono font-bold text-gray-950">{formatCurrency(grandTotal)}</span>
+                    <span className="text-gray-600">
+                      House Build{taxAmount > 0 ? ` + Taxes (${taxRate}%)` : ''}:
+                    </span>
+                    <span className="font-mono font-bold text-gray-950 tabular-nums">
+                      {formatCurrency(grandTotal)}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-gray-600">Logistics, Customs, Permits &amp; Install:</span>
-                    <span className="font-mono font-bold text-gray-950">{formatCurrency(freightCost + sitePrepCost)}</span>
+                    <span className="font-mono font-bold text-gray-950 tabular-nums">
+                      {formatCurrency(freightCost + sitePrepCost)}
+                    </span>
                   </div>
+                  {fullPaymentPricing.discountUsd > 0 && (
+                    <div className="flex items-center justify-between text-emerald-700 font-semibold">
+                      <span>
+                        {paymentPlansCfg.fullPayment.discountLabel} ({fullPaymentPricing.discountPercent}%):
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        -{formatCurrency(fullPaymentPricing.discountUsd)}
+                      </span>
+                    </div>
+                  )}
+                  {fullPaymentPricing.processingFeeUsd > 0 && (
+                    <div className="flex items-center justify-between text-gray-600">
+                      <span>Wire / Processing Fee:</span>
+                      <span className="font-mono font-bold tabular-nums">
+                        +{formatCurrency(fullPaymentPricing.processingFeeUsd)}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center justify-between pt-1.5 border-t border-gray-200 font-bold text-xs text-gray-950">
                   <span>Total Turnkey Investment:</span>
-                  <span className="font-mono text-orange-700 font-black">{formatCurrency(turnkeyTotal)}</span>
+                  <span className="font-mono text-orange-700 font-black tabular-nums">
+                    {formatCurrency(fullPaymentPricing.finalTotalUsd)}
+                  </span>
                 </div>
               </div>
             )}
@@ -1035,31 +1094,31 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = ({
         {!isPaymentRevealed && (
           <div className="flex items-center justify-between text-xs py-0.5 px-1 bg-gray-50/70 rounded-xl border border-gray-100">
             <span className="text-gray-500 font-medium">Turnkey Package:</span>
-            <span className="font-mono font-black text-gray-950">
-              {formatCurrency(turnkeyTotal)}
+            <span className="font-mono font-black text-gray-950 tabular-nums">
+              {formatCurrency(displayedTurnkeyPackageTotal)}
             </span>
           </div>
         )}
 
         {/* Primary Action Button */}
         <button
-          onClick={() => onOpenReserve(paymentOption)}
+          onClick={() => onOpenReserve(effectiveDrawerPlan)}
           style={{ backgroundColor: config.branding.primaryColor }}
           className="w-full py-3 px-4 hover:opacity-95 active:scale-[0.99] text-white rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
         >
           <CreditCard className="w-4 h-4" />
           <span>
-            {paymentOption === 'milestone'
-              ? `Proceed with Milestone Plan (${formatCurrency(config.branding.reservationFee ?? 250)} Deposit)`
-              : `Proceed with Full Payment (${formatCurrency(config.branding.reservationFee ?? 250)} Deposit)`}
+            {effectiveDrawerPlan === 'milestone'
+              ? `${paymentPlansCfg.plans.milestone.ctaButtonLabel || 'Proceed with Milestone Plan'} (${formatCurrency(config.branding.reservationFee ?? 250)} Deposit)`
+              : `${paymentPlansCfg.plans.full.ctaButtonLabel || 'Proceed with Full Payment'} (${formatCurrency(config.branding.reservationFee ?? 250)} Deposit)`}
           </span>
         </button>
 
         {isPaymentRevealed && (
           <p className="text-[10px] text-center text-gray-400 font-medium leading-tight">
-            {paymentOption === 'milestone'
-              ? 'Milestone: Pay for the house separately. Pay international freight when manufacturing finishes. Pay clearing, transport & installation when your container arrives.'
-              : 'Full Payment: Comprehensive turnkey invoice for the house, shipping, customs clearance, and certified on-site installation.'}
+            {effectiveDrawerPlan === 'milestone'
+              ? paymentPlansCfg.plans.milestone.description
+              : paymentPlansCfg.fullPayment.invoiceTermsNote}
           </p>
         )}
       </div>

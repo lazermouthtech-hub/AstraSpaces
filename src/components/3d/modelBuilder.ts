@@ -1042,28 +1042,28 @@ export function buildHomeModel(
   // 1. BASE SUBFLOOR & DUAL-MATERIAL FLOOR SYSTEM
   // =========================================================================
   if (isExpandable) {
-    // Heavy-duty Q235 galvanized steel subfloor chassis
+    // Heavy-duty Q235 galvanized steel subfloor chassis (0..0.138m)
     const subfloorMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(expandableWidth, 0.15, houseDepth),
+      new THREE.BoxGeometry(expandableWidth, 0.138, houseDepth),
       materials.q235SteelMaterial || materials.chassisMaterial
     );
-    subfloorMesh.position.y = 0.075;
+    subfloorMesh.position.y = 0.069;
     subfloorMesh.receiveShadow = true;
     rootGroup.add(subfloorMesh);
 
     // 2. Subfloor Substrates & Architectural Surface Flooring (20FT, 30FT, 40FT)
-    // 18mm fireproof glass-magnesium (MGO) substrate board in central transport core
+    // 18mm fireproof glass-magnesium (MGO) substrate board in central transport core (0.144m)
     const coreFloorSub = new THREE.Mesh(
       new THREE.PlaneGeometry(coreWidth - 0.02, houseDepth - 0.04),
       materials.mgoBoardMaterial
     );
     coreFloorSub.rotation.x = -Math.PI / 2;
-    coreFloorSub.position.set(0, 0.1501, 0);
+    coreFloorSub.position.set(0, 0.144, 0);
     coreFloorSub.receiveShadow = true;
     rootGroup.add(coreFloorSub);
 
     if (!isFoldedMode) {
-      // 18mm bamboo plywood subfloor substrates in side wings
+      // 18mm bamboo plywood subfloor substrates in side wings (0.144m)
       [-1, 1].forEach((dir) => {
         const wingCenter = dir * (coreWidth / 2 + wingWidth / 2);
         const wingFloorSub = new THREE.Mesh(
@@ -1071,12 +1071,12 @@ export function buildHomeModel(
           materials.bambooPlywoodMaterial
         );
         wingFloorSub.rotation.x = -Math.PI / 2;
-        wingFloorSub.position.set(wingCenter, 0.1501, 0);
+        wingFloorSub.position.set(wingCenter, 0.144, 0);
         wingFloorSub.receiveShadow = true;
         rootGroup.add(wingFloorSub);
       });
 
-      // Selected Surface Flooring Finish (Spanning deployed 20FT, 30FT, or 40FT interior)
+      // Selected Surface Flooring Finish (0.152m, cleanly 8mm above substrates and 14mm above chassis)
       const floorL = expandableWidth - 0.08;
       const floorD = houseDepth - 0.08;
       const finishFloor = new THREE.Mesh(
@@ -1091,10 +1091,10 @@ export function buildHomeModel(
       // Clean galvanized steel threshold transition seam strips where wing floor meets central core
       [-1, 1].forEach((dir) => {
         const seamStrip = new THREE.Mesh(
-          new THREE.BoxGeometry(0.04, 0.003, floorD),
+          new THREE.BoxGeometry(0.04, 0.004, floorD),
           materials.metalTrimMaterial || materials.q235SteelMaterial
         );
-        seamStrip.position.set(dir * (coreWidth / 2), 0.152 + 0.0015, 0);
+        seamStrip.position.set(dir * (coreWidth / 2), 0.154, 0);
         rootGroup.add(seamStrip);
       });
     } else {
@@ -1114,10 +1114,10 @@ export function buildHomeModel(
     // Apple Cabin Flooring Material Zoning (Catalog Specification):
     // 1. Primary Q235 galvanized steel chassis skeleton
     const subfloorMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(length, 0.15, depth),
+      new THREE.BoxGeometry(length, 0.138, depth),
       materials.q235SteelMaterial
     );
-    subfloorMesh.position.y = 0.075;
+    subfloorMesh.position.y = 0.069;
     subfloorMesh.receiveShadow = true;
     rootGroup.add(subfloorMesh);
 
@@ -1127,7 +1127,7 @@ export function buildHomeModel(
       materials.mgoBoardMaterial
     );
     mgoSubfloor.rotation.x = -Math.PI / 2;
-    mgoSubfloor.position.set(0, 0.152, 0);
+    mgoSubfloor.position.set(0, 0.145, 0);
     mgoSubfloor.receiveShadow = true;
     rootGroup.add(mgoSubfloor);
 
@@ -1144,10 +1144,10 @@ export function buildHomeModel(
     rootGroup.add(finishFloor);
   } else {
     const subfloorMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(length, 0.15, effectiveDepth),
+      new THREE.BoxGeometry(length, 0.138, effectiveDepth),
       materials.q235SteelMaterial || materials.chassisMaterial
     );
-    subfloorMesh.position.y = 0.075;
+    subfloorMesh.position.y = 0.069;
     subfloorMesh.receiveShadow = true;
     rootGroup.add(subfloorMesh);
 
@@ -1158,7 +1158,7 @@ export function buildHomeModel(
       materials.floorMaterial
     );
     floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.set(0, 0.151, 0);
+    floorMesh.position.set(0, 0.152, 0);
     floorMesh.receiveShadow = true;
     rootGroup.add(floorMesh);
   }
@@ -1404,12 +1404,13 @@ export function buildHomeModel(
         sideWallBelow.position.set(sx, 0.15 + wallBelowH / 2, 0);
         rootGroup.add(sideWallBelow);
 
-        // Continuous upper wall header above all side windows
+        // Continuous upper wall header above all side windows (tucked 4mm into wing roof soffit for zero gap)
+        const sideHeaderH = headerH + 0.004;
         const sideWallAbove = createDualSidedWall(
-          new THREE.BoxGeometry(wallT, headerH, sideDepth),
+          new THREE.BoxGeometry(wallT, sideHeaderH, sideDepth),
           isRightSide ? 'negX' : 'posX'
         );
-        sideWallAbove.position.set(sx, winTopY + headerH / 2, 0);
+        sideWallAbove.position.set(sx, winTopY + sideHeaderH / 2, 0);
         rootGroup.add(sideWallAbove);
 
         // Window band wall segments along Z between openings:
@@ -1475,13 +1476,68 @@ export function buildHomeModel(
       rearWallBelow.position.set(0, 0.15 + wallBelowH / 2, rearZ);
       rootGroup.add(rearWallBelow);
 
-      // Upper wall above rear windows
+      const wingRoofThickness = 0.09;
+      const wingRoofSlope = 0.025;
+      const wingRoofDrop = Math.sin(wingRoofSlope) * (wingWidth / 2);
+      const wingRoofCenterY = height + 0.15 + wingRoofThickness / 2 + wingRoofDrop;
+      const getWingRoofBottomY = (absX: number) => {
+        const wingCenterAbsX = coreWidth / 2 + wingWidth / 2 + 0.025;
+        return (
+          wingRoofCenterY +
+          (-wingRoofThickness / 2 - (absX - wingCenterAbsX) * Math.sin(wingRoofSlope)) /
+            Math.cos(wingRoofSlope)
+        );
+      };
+      const createWingRoofWedgeWall = (
+        dir: -1 | 1,
+        zPos: number,
+        interiorFace: 'posZ' | 'negZ'
+      ) => {
+        const xCenter = dir * (coreWidth / 2 + wingWidth / 2);
+        const wedgeGeo = new THREE.BoxGeometry(wingWidth, 1, wallT);
+        const posAttr = wedgeGeo.attributes.position as THREE.BufferAttribute;
+        const wallTopY = height + 0.15;
+        for (let i = 0; i < posAttr.count; i++) {
+          const vx = posAttr.getX(i);
+          const vy = posAttr.getY(i);
+          if (vy < 0) {
+            posAttr.setY(i, wallTopY - 0.002);
+          } else {
+            const absX = Math.abs(xCenter + vx);
+            posAttr.setY(i, getWingRoofBottomY(absX) + 0.006);
+          }
+        }
+        posAttr.needsUpdate = true;
+        wedgeGeo.computeVertexNormals();
+        wedgeGeo.computeBoundingBox();
+        wedgeGeo.computeBoundingSphere();
+
+        const ext = materials.wallMaterial;
+        const int = materials.whiteInteriorWallMaterial;
+        const wedgeMesh = new THREE.Mesh(wedgeGeo, [
+          ext,
+          ext,
+          ext,
+          ext,
+          interiorFace === 'posZ' ? int : ext,
+          interiorFace === 'negZ' ? int : ext,
+        ]);
+        wedgeMesh.castShadow = true;
+        wedgeMesh.receiveShadow = true;
+        wedgeMesh.position.set(xCenter, 0, zPos);
+        return wedgeMesh;
+      };
+
+      // Upper wall above rear windows + sloped wing spandrels sealing the roof watershed gap
       const rearWallAbove = createDualSidedWall(
         new THREE.BoxGeometry(expandableWidth, headerH, wallT),
         'posZ'
       );
       rearWallAbove.position.set(0, winTopY + headerH / 2, rearZ);
       rootGroup.add(rearWallAbove);
+      [-1, 1].forEach((dir) => {
+        rootGroup.add(createWingRoofWedgeWall(dir as -1 | 1, rearZ, 'posZ'));
+      });
 
       // Window band wall segments along X
       // Left corner wall segment
@@ -1915,13 +1971,14 @@ export function buildHomeModel(
         wallBelow.position.set(wingCenterX, 0.15 + wallBelowH / 2, frontZ);
         frontWallGroup.add(wallBelow);
 
-        // Solid wall above window (from Y = 2.37 to Y = 2.65, height = 0.28m)
+        // Solid wall above window (from Y = 2.37 to Y = 2.65, height = 0.28m) + sloped roof wedge infill
         const wallAbove = createDualSidedWall(
           new THREE.BoxGeometry(wingWidth, headerH, wallT),
           'negZ'
         );
         wallAbove.position.set(wingCenterX, doorTopY + headerH / 2, frontZ);
         frontWallGroup.add(wallAbove);
+        frontWallGroup.add(createWingRoofWedgeWall(dir as -1 | 1, frontZ, 'negZ'));
 
         // Side wall jambs to the left and right of the 920mm window
         const jambW = (wingWidth - winW) / 2;
@@ -1975,48 +2032,45 @@ export function buildHomeModel(
       roofGroup.add(coreCeiling);
 
       // Expanded wing roof panels (dark external roof for expandable houses)
-      const wingRoofThickness = 0.09;
       [-1, 1].forEach((dir) => {
-        // Tucks directly under the core overhang at X = ±1.1m
+        // Tucks directly under the core overhang at X = ±1.1m and seats flush on outer wall top (2.65m)
         const wingRoofW = wingWidth + 0.05;
         const wingRoofD = houseDepth + coreRoofOverhangZ * 2;
         const wingRoof = new THREE.Mesh(
           new THREE.BoxGeometry(wingRoofW, wingRoofThickness, wingRoofD),
           materials.expandableRoofMaterial
         );
-        // Positioned flush underneath core roof overhang and clearing the top of the side walls without clipping
         const wingRoofCenterX = dir * (coreWidth / 2 + wingWidth / 2 + 0.025);
-        const wingRoofDrop = Math.sin(0.025) * (wingWidth / 2);
-        const wingRoofCenterY = height + 0.15 + wingRoofThickness / 2 + wingRoofDrop + 0.005;
         wingRoof.position.set(
           wingRoofCenterX,
           wingRoofCenterY,
           0
         );
         // Rain watershed slope: sloped slightly outward (away from core)
-        wingRoof.rotation.z = -dir * 0.025;
+        wingRoof.rotation.z = -dir * wingRoofSlope;
         wingRoof.castShadow = true;
         roofGroup.add(wingRoof);
 
-        // Expanded wing white interior ceiling panel
+        // Expanded wing white interior ceiling panel (strictly inside front, rear, and outer walls)
+        const ceilingInsetX = 0.025 + wallT / 2;
         const wingCeiling = new THREE.Mesh(
-          new THREE.BoxGeometry(wingWidth - 0.02, 0.015, houseDepth - 0.04),
+          new THREE.BoxGeometry(wingWidth - wallT - 0.01, 0.015, sideDepth - 0.01),
           materials.whiteCeilingMaterial
         );
         wingCeiling.position.set(
-          wingRoofCenterX,
-          wingRoofCenterY - wingRoofThickness / 2 - 0.005,
+          dir * (coreWidth / 2 + wingWidth / 2 - wallT / 2),
+          wingRoofCenterY - wingRoofThickness / 2 - 0.0075 + Math.sin(wingRoofSlope) * ceilingInsetX,
           0
         );
-        wingCeiling.rotation.z = -dir * 0.025;
+        wingCeiling.rotation.z = -dir * wingRoofSlope;
         roofGroup.add(wingCeiling);
 
-        // Waterproof joint flashing along the seam between core overhang and wing roof
+        // Waterproof joint flashing bridging core-to-wing roof transition cleanly
         const flashing = new THREE.Mesh(
-          new THREE.BoxGeometry(0.06, 0.03, wingRoofD),
+          new THREE.BoxGeometry(0.06, 0.065, wingRoofD),
           materials.expandableRoofMaterial
         );
-        flashing.position.set(dir * (coreWidth / 2 + 0.02), height + 0.15 + 0.01, 0);
+        flashing.position.set(dir * (coreWidth / 2 + 0.02), height + 0.15 + 0.0325, 0);
         roofGroup.add(flashing);
       });
     }
@@ -4624,17 +4678,24 @@ export function buildHomeModel(
           const tableX = leftWingCenterX + 0.05;
           const tableZ = sofaZ;
 
-          // High-pile luxury designer area rug centered under sofa and table
-          const rugW = Math.abs(tableX - sofaX) + sD + 0.55;
-          const rugL = sW + 0.55;
+          // High-pile luxury designer area rug centered under sofa and table (clamped strictly inside exterior walls)
           const rugThickness = 0.012; // 12mm true 3D pile depth
           const rugBaseY = 0.153; // Elevated 1mm above floor plane to ensure bottom face never touches floor
           const rugTopY = rugBaseY + rugThickness;
+          const minRugX = Math.max(leftWallX + 0.02, sofaX - sD / 2 - 0.04);
+          const maxRugX = Math.min(rightWallX - 0.02, tableX + 0.54);
+          const rugW = Math.max(0.8, maxRugX - minRugX);
+          const rugCenterX = (minRugX + maxRugX) / 2;
+          const rawRugL = sW + 0.55;
+          const minRugZ = Math.max(zRear + 0.02, sofaZ - rawRugL / 2);
+          const maxRugZ = Math.min(zFront - 0.02, sofaZ + rawRugL / 2);
+          const rugL = Math.max(0.8, maxRugZ - minRugZ);
+          const rugCenterZ = (minRugZ + maxRugZ) / 2;
           const rug = new THREE.Mesh(
             new THREE.BoxGeometry(rugW, rugThickness, rugL),
             materials.rugMaterial || materials.furnitureFabricMaterial
           );
-          rug.position.set((sofaX + tableX) / 2, rugBaseY + rugThickness / 2, sofaZ);
+          rug.position.set(rugCenterX, rugBaseY + rugThickness / 2, rugCenterZ);
           rug.receiveShadow = true;
           rug.castShadow = true;
           lGroup.add(rug);
@@ -5030,11 +5091,23 @@ export function buildHomeModel(
           tbl.position.set(sX, rugTopY + 0.16, sZ + 0.65);
           tbl.castShadow = true;
 
+          const southMinRugX = Math.max(leftWallX + 0.02, sX - (sW + 0.55) / 2);
+          const southMaxRugX = Math.min(rightWallX - 0.02, sX + (sW + 0.55) / 2);
+          const southMinRugZ = Math.max(zRear + 0.02, sZ + 0.35 - 1.75 / 2);
+          const southMaxRugZ = Math.min(zFront - 0.02, sZ + 0.35 + 1.75 / 2);
           const rug = new THREE.Mesh(
-            new THREE.BoxGeometry(sW + 0.55, rugThickness, 1.75),
+            new THREE.BoxGeometry(
+              Math.max(0.8, southMaxRugX - southMinRugX),
+              rugThickness,
+              Math.max(0.8, southMaxRugZ - southMinRugZ)
+            ),
             materials.rugMaterial || materials.furnitureFabricMaterial
           );
-          rug.position.set(sX, rugBaseY + rugThickness / 2, sZ + 0.35);
+          rug.position.set(
+            (southMinRugX + southMaxRugX) / 2,
+            rugBaseY + rugThickness / 2,
+            (southMinRugZ + southMaxRugZ) / 2
+          );
           rug.receiveShadow = true;
           rug.castShadow = true;
 

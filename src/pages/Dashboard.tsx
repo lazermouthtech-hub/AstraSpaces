@@ -40,6 +40,9 @@ import {
   Truck,
   Percent,
   Bed,
+  CreditCard,
+  Users,
+  MessageSquare,
 } from 'lucide-react';
 import { BASE_MODELS } from '../data/models';
 import {
@@ -56,13 +59,37 @@ import {
   FLOOR_PLAN_OPTIONS,
 } from '../data/options';
 import { OrderManagement } from '../components/dashboard/OrderManagement';
+import { ContactInquiriesManager } from '../components/dashboard/ContactInquiriesManager';
 import { PricingSpreadsheetManager } from '../components/dashboard/PricingSpreadsheetManager';
 import { BedroomsPricingManager } from '../components/dashboard/BedroomsPricingManager';
 import { ModelPhotosManager } from '../components/dashboard/ModelPhotosManager';
+import { PaymentPlansManager } from '../components/dashboard/PaymentPlansManager';
+import { UsersAdminsManager } from '../components/dashboard/UsersAdminsManager';
 import { SpreadsheetUploadModal } from '../components/dashboard/SpreadsheetUploadModal';
 import { downloadPricingSpreadsheet } from '../utils/pricingSpreadsheet';
 import { getOrders, subscribeToOrders, syncOrdersCurrency } from '../utils/orderManager';
-import { LogisticsFeeCategory, LogisticsLineItem } from '../types';
+import {
+  getLocalContactInquiries,
+  mergeContactInquiries,
+  subscribeToLocalContactInquiries,
+} from '../utils/contactInquiries';
+import {
+  auth,
+  isBootstrappedFirebaseAdmin,
+  subscribeContactInquiriesFromFirestore,
+} from '../lib/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { ContactInquiry, LogisticsFeeCategory, LogisticsLineItem, PaymentPlansConfig } from '../types';
+import {
+  createDefaultPaymentPlansConfig,
+  mergePaymentPlansConfig,
+} from '../utils/paymentPlans';
+import {
+  DIRECTORY_CHANGE_EVENT,
+  getPlatformUsers,
+  isAdminRole,
+  setCurrentAdminSession,
+} from '../utils/userDirectory';
 import {
   LOGISTICS_CATEGORY_PRESETS,
   createDefaultLogisticsLineItems,
@@ -88,6 +115,7 @@ import {
 
 type DashboardTab =
   | 'orders'
+  | 'inquiries'
   | 'models'
   | 'bedrooms'
   | 'walls'
@@ -98,6 +126,8 @@ type DashboardTab =
   | 'roof'
   | 'addons'
   | 'pricing'
+  | 'payment-plans'
+  | 'users'
   | 'branding'
   | 'viewer';
 
@@ -109,8 +139,8 @@ export default function Dashboard() {
     try {
       const tabParam = new URLSearchParams(window.location.search).get('tab') as DashboardTab | null;
       const validTabs: DashboardTab[] = [
-        'orders', 'models', 'bedrooms', 'walls', 'glazing', 'lighting',
-        'flooring', 'cabinetry', 'roof', 'addons', 'pricing', 'branding', 'viewer',
+        'orders', 'inquiries', 'models', 'bedrooms', 'walls', 'glazing', 'lighting',
+        'flooring', 'cabinetry', 'roof', 'addons', 'pricing', 'payment-plans', 'users', 'branding', 'viewer',
       ];
       if (tabParam && validTabs.includes(tabParam)) return tabParam;
     } catch {}
@@ -120,6 +150,72 @@ export default function Dashboard() {
   const [spreadsheetToast, setSpreadsheetToast] = useState<string | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [ordersCount, setOrdersCount] = useState<number>(() => getOrders().length);
+  const [inquiriesCounts, setInquiriesCounts] = useState(() => {
+    const local = getLocalContactInquiries();
+    return {
+      total: local.length,
+      unread: local.filter((i) => i.status === 'new').length,
+    };
+  });
+  const [directoryCounts, setDirectoryCounts] = useState(() => {
+    const list = getPlatformUsers();
+    return {
+      total: list.length,
+      staff: list.filter((u) => isAdminRole(u.role)).length,
+    };
+  });
+
+  useEffect(() => {
+    const refreshCounts = () => {
+      const list = getPlatformUsers();
+      setDirectoryCounts({
+        total: list.length,
+        staff: list.filter((u) => isAdminRole(u.role)).length,
+      });
+    };
+    window.addEventListener(DIRECTORY_CHANGE_EVENT, refreshCounts);
+    return () => window.removeEventListener(DIRECTORY_CHANGE_EVENT, refreshCounts);
+  }, []);
+
+  useEffect(() => {
+    let cloudList: ContactInquiry[] = [];
+    let localList: ContactInquiry[] = getLocalContactInquiries();
+    const recompute = () => {
+      const merged = mergeContactInquiries(cloudList, localList);
+      setInquiriesCounts({
+        total: merged.length,
+        unread: merged.filter((i) => i.status === 'new').length,
+      });
+    };
+    recompute();
+
+    const unsubLocal = subscribeToLocalContactInquiries((list) => {
+      localList = list;
+      recompute();
+    });
+
+    let unsubCloud = () => {};
+    const attachCloud = () => {
+      unsubCloud();
+      if (isBootstrappedFirebaseAdmin(auth.currentUser)) {
+        unsubCloud = subscribeContactInquiriesFromFirestore((list) => {
+          cloudList = list;
+          recompute();
+        });
+      } else {
+        cloudList = [];
+        recompute();
+      }
+    };
+    attachCloud();
+    const unsubAuth = onAuthStateChanged(auth, () => attachCloud());
+
+    return () => {
+      unsubLocal();
+      unsubCloud();
+      unsubAuth();
+    };
+  }, []);
 
   const handlePricesAppliedFromSpreadsheet = (appliedCount: number, updatedConfig?: any) => {
     if (updatedConfig) {
@@ -191,6 +287,7 @@ export default function Dashboard() {
     if (config.logistics) setLogistics(config.logistics);
     if (config.branding) setBranding(config.branding);
     if (config.markup !== undefined) setMarkup(config.markup);
+    if (config.paymentPlans) setPaymentPlans(mergePaymentPlansConfig(config.paymentPlans));
   }, [config]);
 
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>(() => ({
@@ -229,6 +326,12 @@ export default function Dashboard() {
     };
     return syncLogisticsFromLineItems(raw, getLogisticsLineItems(raw));
   });
+  const [paymentPlans, setPaymentPlans] = useState<PaymentPlansConfig>(() =>
+    mergePaymentPlansConfig(config.paymentPlans)
+  );
+  const activePaymentPlansCount = (
+    ['milestone', 'full', 'bank_mortgage', 'gov_scheme'] as const
+  ).filter((id) => paymentPlans.plans[id]?.isEnabled).length;
 
   const logisticsLineItems = getLogisticsLineItems(logistics);
 
@@ -594,6 +697,7 @@ export default function Dashboard() {
   }, [navigate]);
 
   const handleLogout = () => {
+    setCurrentAdminSession(null);
     localStorage.removeItem('isAuthenticated');
     navigate('/login');
   };
@@ -621,6 +725,7 @@ export default function Dashboard() {
       branding,
       viewerControls,
       logistics,
+      paymentPlans,
     });
     syncOrdersCurrency(baseCurrency);
     setSavedToast(true);
@@ -645,6 +750,8 @@ export default function Dashboard() {
       setExchangeRates(DEFAULT_EXCHANGE_RATES);
       setCustomCurrencies([]);
       setMarkup(0);
+      const factoryPaymentPlans = createDefaultPaymentPlansConfig();
+      setPaymentPlans(factoryPaymentPlans);
       updateConfig({
         models: BASE_MODELS,
         wallOptions: WALL_CLADDING_OPTIONS,
@@ -689,6 +796,7 @@ export default function Dashboard() {
           setLogistics(factoryLogistics);
           return factoryLogistics;
         })(),
+        paymentPlans: factoryPaymentPlans,
       });
       syncOrdersCurrency('USD');
       setSavedToast(true);
@@ -898,6 +1006,31 @@ export default function Dashboard() {
                   {ordersCount}
                 </span>
               </button>
+
+              <button
+                onClick={() => setActiveTab('inquiries')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'inquiries'
+                    ? 'bg-orange-50 text-orange-700 font-bold border border-orange-200/80 shadow-xs'
+                    : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <MessageSquare className={`w-4 h-4 ${activeTab === 'inquiries' ? 'text-orange-600' : 'text-gray-400'}`} />
+                  <span>Contact Inquiries</span>
+                </div>
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold transition-colors ${
+                    activeTab === 'inquiries'
+                      ? 'bg-orange-600 text-white'
+                      : inquiriesCounts.unread > 0
+                      ? 'bg-orange-100 text-orange-800'
+                      : 'bg-gray-100 text-gray-600'
+                  }`}
+                >
+                  {inquiriesCounts.unread > 0 ? `${inquiriesCounts.unread} new` : inquiriesCounts.total}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -1088,6 +1221,20 @@ export default function Dashboard() {
                 <span>Pricing, Currency & Tax</span>
               </button>
               <button
+                onClick={() => setActiveTab('payment-plans')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'payment-plans' ? 'bg-orange-50 text-orange-700 font-bold' : 'text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <CreditCard className={`w-4 h-4 ${activeTab === 'payment-plans' ? 'text-orange-600' : 'text-gray-400'}`} />
+                  <span>Payment Plans</span>
+                </div>
+                <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded-full">
+                  {activePaymentPlansCount}/4
+                </span>
+              </button>
+              <button
                 onClick={() => setActiveTab('branding')}
                 className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                   activeTab === 'branding' ? 'bg-orange-50 text-orange-700 font-bold' : 'text-gray-600 hover:bg-gray-50'
@@ -1104,6 +1251,29 @@ export default function Dashboard() {
               >
                 <Eye className="w-4 h-4 text-gray-400" />
                 <span>3D Viewer Settings</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Group 4: Team & Platform Access */}
+          <div>
+            <div className="px-3 py-1 text-[10px] font-black uppercase tracking-wider text-gray-400">
+              Access Control
+            </div>
+            <div className="space-y-0.5 mt-1">
+              <button
+                onClick={() => setActiveTab('users')}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  activeTab === 'users' ? 'bg-orange-50 text-orange-700 font-bold' : 'text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Users className={`w-4 h-4 ${activeTab === 'users' ? 'text-orange-600' : 'text-gray-400'}`} />
+                  <span>Users &amp; Admins</span>
+                </div>
+                <span className="text-[10px] font-mono bg-slate-100 text-slate-700 font-bold px-1.5 py-0.5 rounded-full tabular-nums">
+                  {directoryCounts.staff}/{directoryCounts.total}
+                </span>
               </button>
             </div>
           </div>
@@ -1141,6 +1311,7 @@ export default function Dashboard() {
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-gray-900 capitalize">
                 {activeTab === 'orders' && 'Customer Orders & Production Queue'}
+                {activeTab === 'inquiries' && 'Contact 10Apples Inquiries'}
                 {activeTab === 'models' && 'Properties & Cabin Sizes'}
                 {activeTab === 'bedrooms' && 'Bedrooms Addition & Expandable Pricing'}
                 {activeTab === 'walls' && 'Wall Panels & Cladding Finishes'}
@@ -1151,12 +1322,20 @@ export default function Dashboard() {
                 {activeTab === 'roof' && 'Roof & Clean Energy Systems'}
                 {activeTab === 'addons' && 'Modular Pods & Upgrades'}
                 {activeTab === 'pricing' && 'Pricing, Currency & Logistics'}
+                {activeTab === 'payment-plans' && 'Payment Plans & Financing Rules'}
+                {activeTab === 'users' && 'Platform Users, Staff & Admin Access'}
                 {activeTab === 'branding' && 'Branding, Copy & Theme'}
                 {activeTab === 'viewer' && '3D Viewer Defaults & Controls'}
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
                 {activeTab === 'orders'
                   ? 'Monitor customer reservations, site requirements, build phases, and logistics.'
+                  : activeTab === 'inquiries'
+                  ? 'Review customer messages submitted via Contact 10Apples, assign status updates, and track follow-ups.'
+                  : activeTab === 'payment-plans'
+                  ? 'Manage customer payment pathways, milestone tranches, full turnkey discounts, partner banks, and housing schemes.'
+                  : activeTab === 'users'
+                  ? 'Add administrators or customer accounts, assign granular role permissions, rotate passkeys, and sync with Cloud service.'
                   : 'Configure features shown in the 3D studio, cost buildup, and spec sheets.'}
               </p>
             </div>
@@ -1198,7 +1377,7 @@ export default function Dashboard() {
               <Upload className="w-3.5 h-3.5" />
               <span>Upload Spreadsheet</span>
             </button>
-            {activeTab !== 'orders' && (
+            {activeTab !== 'orders' && activeTab !== 'inquiries' && activeTab !== 'users' && (
               <button
                 onClick={handleSave}
                 className="bg-black text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-gray-800 transition-colors shadow-xs cursor-pointer"
@@ -1260,11 +1439,23 @@ export default function Dashboard() {
                 <span className="text-gray-400 font-extrabold tracking-wider uppercase text-[10px]">10Apples Admin OS</span>
                 <span className="text-gray-300">/</span>
                 <span className="text-gray-700 font-semibold capitalize">
-                  {activeTab === 'orders' ? 'Production Pipeline' : activeTab === 'pricing' ? 'Financials & Logistics' : 'Catalog Customization'}
+                  {activeTab === 'orders' || activeTab === 'inquiries'
+                    ? 'Production Pipeline'
+                    : activeTab === 'pricing' || activeTab === 'payment-plans'
+                    ? 'Financials & Logistics'
+                    : activeTab === 'users'
+                    ? 'Access Control'
+                    : 'Catalog Customization'}
                 </span>
                 <span className="text-gray-300">/</span>
                 <span className="px-2.5 py-0.5 rounded-lg bg-orange-50 text-orange-700 font-bold text-[11px] border border-orange-200/80 capitalize shadow-2xs">
-                  {activeTab}
+                  {activeTab === 'payment-plans'
+                    ? 'Payment Plans'
+                    : activeTab === 'inquiries'
+                    ? 'Contact Inquiries'
+                    : activeTab === 'users'
+                    ? 'Users & Admins'
+                    : activeTab}
                 </span>
               </div>
               <div className="flex items-center gap-3 text-[11px] text-gray-500 shrink-0">
@@ -1280,6 +1471,12 @@ export default function Dashboard() {
             {activeTab === 'orders' && (
               <OrderManagement onGoToConfigurator={() => navigate('/configurator')} />
             )}
+
+            {/* 0A. CONTACT 10APPLES INQUIRIES */}
+            {activeTab === 'inquiries' && <ContactInquiriesManager />}
+
+            {/* 0B. USERS & ADMINS MANAGEMENT */}
+            {activeTab === 'users' && <UsersAdminsManager />}
 
             {/* 1. MODELS / SIZES WITH PUBLIC CONFIGURATOR AVAILABILITY MANAGEMENT */}
             {activeTab === 'models' && (
@@ -4831,6 +5028,36 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* 9B. PAYMENT PLANS & FINANCING MANAGEMENT */}
+            {activeTab === 'payment-plans' && (
+              <PaymentPlansManager
+                paymentPlans={paymentPlans}
+                onChange={(nextPlans) => {
+                  setPaymentPlans(nextPlans);
+                  updateConfig({
+                    ...config,
+                    paymentPlans: nextPlans,
+                  });
+                }}
+                baseCurrency={baseCurrency}
+                exchangeRates={exchangeRates}
+                reservationFeeUsd={branding.reservationFee ?? 250}
+                onChangeReservationFeeUsd={(nextFeeUsd) => {
+                  const nextBranding = { ...branding, reservationFee: nextFeeUsd };
+                  setBranding(nextBranding);
+                  updateConfig({
+                    ...config,
+                    branding: nextBranding,
+                  });
+                }}
+                models={models}
+                logistics={logistics}
+                onSave={handleSave}
+                toDisplayPrice={toDisplayPrice}
+                toStoredUsdPrice={toStoredUsdPrice}
+              />
             )}
 
             {/* 10. BRANDING & COPY */}

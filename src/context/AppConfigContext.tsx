@@ -16,6 +16,10 @@ import {
   getLogisticsLineItems,
   syncLogisticsFromLineItems,
 } from '../utils/logisticsPricing';
+import {
+  createDefaultPaymentPlansConfig,
+  mergePaymentPlansConfig,
+} from '../utils/paymentPlans';
 
 export const AppConfigContext = createContext<any>(null);
 
@@ -72,7 +76,8 @@ export const AppConfigProvider = ({ children }: { children: ReactNode }) => {
           sitePrepCost: 5500,
           taxRate: 0,
         }),
-      }
+      },
+      paymentPlans: createDefaultPaymentPlansConfig(),
     };
 
     const saved = localStorage.getItem('boxabl_app_config');
@@ -290,6 +295,7 @@ export const AppConfigProvider = ({ children }: { children: ReactNode }) => {
             const items = getLogisticsLineItems(parsed.logistics || defaults.logistics);
             return syncLogisticsFromLineItems(mergedRaw, items);
           })(),
+          paymentPlans: mergePaymentPlansConfig(parsed.paymentPlans),
         };
       } catch (e) {}
     }

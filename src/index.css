@@ -104,3 +104,61 @@
   }
 }
 
+/* 10Apples 3D Canvas Loading Logo Animations */
+@keyframes tenApplesLogoReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tenApplesLogoFloat {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.035);
+  }
+}
+
+@keyframes tenApplesRingOrbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tenApplesShimmerBar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-tenapples-logo {
+  animation:
+    tenApplesLogoReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    tenApplesLogoFloat 2.1s ease-in-out 0.45s infinite;
+}
+
+.animate-tenapples-orbit {
+  animation: tenApplesRingOrbit 3.4s linear infinite;
+}
+
+.animate-tenapples-shimmer {
+  animation: tenApplesShimmerBar 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+

@@ -1,12 +1,16 @@
 import {
   CustomerOrder,
+  OrderPaymentTransaction,
   OrderStatus,
-  HomeModelId,
+  PaymentMilestoneItem,
+  PaymentOptionType,
+  PaymentPlansConfig,
   ProductionMilestone,
   ProductionProgressInfo,
   ProgressLogEntry,
 } from '../types';
-import { normalizeCurrency } from './currency';
+import { formatCurrency, normalizeCurrency } from './currency';
+import { buildMilestoneSchedule, createDefaultPaymentPlansConfig } from './paymentPlans';
 
 const STORAGE_KEY = 'boxabl_customer_orders';
 const ORDERS_EVENT = 'boxabl_orders_updated';
@@ -740,4 +744,310 @@ export const updateMilestoneStatus = (
   orders[index] = updatedOrder;
   saveOrders(orders);
   return updatedOrder;
+};
+
+export interface ComputedMilestoneStage extends PaymentMilestoneItem {
+  paidAmount: number;
+  remainingAmount: number;
+}
+
+export interface OrderPaymentSummary {
+  planType: PaymentOptionType;
+  contractTotalUsd: number;
+  totalPaidUsd: number;
+  remainingBalanceUsd: number;
+  paidPercent: number;
+  paymentHistory: OrderPaymentTransaction[];
+  milestones: ComputedMilestoneStage[];
+  downPaymentTargetUsd: number;
+  downPaymentPaidUsd: number;
+  downPaymentRemainingUsd: number;
+  downPaymentPercentComplete: number;
+  financedPrincipalUsd: number;
+}
+
+const getRawPaymentHistory = (order: CustomerOrder): OrderPaymentTransaction[] => {
+  if (Array.isArray(order.pricing.paymentHistory) && order.pricing.paymentHistory.length > 0) {
+    return order.pricing.paymentHistory;
+  }
+
+  const openingDeposit = order.pricing.depositPaid ? Math.max(0, Number(order.pricing.depositDue) || 0) : 0;
+  if (openingDeposit > 0) {
+    return [
+      {
+        id: `tx-init-${order.id}`,
+        orderId: order.id,
+        amountUsd: openingDeposit,
+        currencyAtPayment: order.pricing.currency || 'USD',
+        channel: 'Reservation Escrow Checkout',
+        reference: `DEP-${order.id}`,
+        milestoneTitle: 'Initial Reservation Deposit',
+        note: 'Priority queue lock deposit confirmed upon order reservation.',
+        status: 'confirmed',
+        recordedAt: order.createdAt,
+        recordedBy: order.customer.fullName || 'Homebuyer',
+      },
+    ];
+  }
+
+  return [];
+};
+
+const getBaseMilestonesForOrder = (
+  order: CustomerOrder,
+  paymentPlansCfg?: PaymentPlansConfig
+): PaymentMilestoneItem[] => {
+  const existing =
+    order.pricing.paymentMilestones && order.pricing.paymentMilestones.length > 0
+      ? order.pricing.paymentMilestones
+      : order.paymentMilestones && order.paymentMilestones.length > 0
+      ? order.paymentMilestones
+      : null;
+
+  if (existing && existing.length > 0) {
+    return existing;
+  }
+
+  const cfg = paymentPlansCfg || createDefaultPaymentPlansConfig();
+  const houseTotalUsd = Math.max(0, (order.pricing.basePrice || 0) + (order.pricing.optionsTotal || 0));
+  const freightUsd = Math.max(0, order.pricing.freightCost || 0);
+  const clearingUsd =
+    order.pricing.clearingTransportCost !== undefined
+      ? Math.max(0, order.pricing.clearingTransportCost)
+      : Math.round((order.pricing.sitePrepCost || 0) * 0.5);
+  const installationUsd =
+    order.pricing.installationCost !== undefined
+      ? Math.max(0, order.pricing.installationCost)
+      : Math.max(0, (order.pricing.sitePrepCost || 0) - clearingUsd);
+
+  return buildMilestoneSchedule(cfg, {
+    houseTotalUsd,
+    freightUsd,
+    clearingUsd,
+    installationUsd,
+    turnkeyTotalUsd: order.pricing.totalPrice,
+  });
+};
+
+export const getOrderPaymentSummary = (
+  order: CustomerOrder,
+  paymentPlansCfg?: PaymentPlansConfig
+): OrderPaymentSummary => {
+  const planType: PaymentOptionType = order.pricing.paymentOption || order.paymentOption || 'milestone';
+  const contractTotalUsd = Math.max(0, Number(order.pricing.totalPrice) || 0);
+  const paymentHistory = getRawPaymentHistory(order);
+
+  const historySum = paymentHistory.reduce((sum, tx) => sum + (Number(tx.amountUsd) || 0), 0);
+  const explicitPaid = Number(order.pricing.amountPaidUsd);
+  const totalPaidUsd = Math.min(
+    contractTotalUsd,
+    Math.max(0, Number.isFinite(explicitPaid) ? Math.max(explicitPaid, historySum) : historySum)
+  );
+  const rawRemainingBalance = Math.max(0, contractTotalUsd - totalPaidUsd);
+  const remainingBalanceUsd =
+    rawRemainingBalance <= 0.01 ? 0 : Math.round(rawRemainingBalance * 10000) / 10000;
+  const paidPercent =
+    contractTotalUsd > 0
+      ? remainingBalanceUsd === 0
+        ? 100
+        : Math.min(100, Math.round((totalPaidUsd / contractTotalUsd) * 100))
+      : 0;
+
+  // Allocate recorded payments across milestone stages cleanly
+  const rawMilestones = getBaseMilestonesForOrder(order, paymentPlansCfg);
+  const stagePaidMap = new Map<string, number>();
+  let unallocatedPoolUsd = 0;
+
+  paymentHistory.forEach((tx) => {
+    const amt = Math.max(0, Number(tx.amountUsd) || 0);
+    if (tx.milestoneId && rawMilestones.some((m) => m.id === tx.milestoneId)) {
+      stagePaidMap.set(tx.milestoneId, (stagePaidMap.get(tx.milestoneId) || 0) + amt);
+    } else {
+      unallocatedPoolUsd += amt;
+    }
+  });
+
+  // Pass 1: apply stage-targeted payments (carry excess above stage cap to general pool)
+  const workingPaid = rawMilestones.map((ms) => {
+    const targetAmt = Math.max(0, Number(ms.amount) || 0);
+    const targeted = stagePaidMap.get(ms.id) || 0;
+    const credited = Math.min(targetAmt, targeted);
+    if (targeted > targetAmt) {
+      unallocatedPoolUsd += targeted - targetAmt;
+    }
+    return credited;
+  });
+
+  // Pass 2: cascade unallocated/general deposits sequentially from Stage 1 onward
+  for (let i = 0; i < rawMilestones.length && unallocatedPoolUsd > 0.001; i++) {
+    const cap = Math.max(0, Number(rawMilestones[i].amount) || 0);
+    const room = Math.max(0, cap - workingPaid[i]);
+    if (room > 0) {
+      const applyAmt = Math.min(room, unallocatedPoolUsd);
+      workingPaid[i] += applyAmt;
+      unallocatedPoolUsd -= applyAmt;
+    }
+  }
+
+  let firstUnpaidFound = false;
+  const milestones: ComputedMilestoneStage[] = rawMilestones.map((ms, idx) => {
+    const stageAmount = Math.max(0, Number(ms.amount) || 0);
+    const rawRemaining = Math.max(0, stageAmount - workingPaid[idx]);
+    const isSettled = stageAmount > 0 && rawRemaining <= 0.01;
+    const paidAmount = isSettled
+      ? stageAmount
+      : Math.round(workingPaid[idx] * 10000) / 10000;
+    const remainingAmount = isSettled
+      ? 0
+      : Math.round(rawRemaining * 10000) / 10000;
+
+    let status: ComputedMilestoneStage['status'];
+    if (isSettled) {
+      status = 'paid';
+    } else if (paidAmount > 0) {
+      status = 'partial';
+      firstUnpaidFound = true;
+    } else if (!firstUnpaidFound) {
+      status = 'due_now';
+      firstUnpaidFound = true;
+    } else {
+      status = 'upcoming';
+    }
+
+    return {
+      ...ms,
+      paidAmount,
+      remainingAmount,
+      status,
+    };
+  });
+
+  const defaultDownPct =
+    order.pricing.financingDetails?.downPaymentPercent ??
+    (planType === 'gov_scheme' ? 15 : 20);
+  const downPaymentTargetUsd =
+    order.pricing.financingDetails?.downPaymentAmount ??
+    Math.round(contractTotalUsd * (defaultDownPct / 100));
+  const downPaymentPaidUsd = Math.min(downPaymentTargetUsd, totalPaidUsd);
+  const rawDownRemaining = Math.max(0, downPaymentTargetUsd - downPaymentPaidUsd);
+  const downPaymentRemainingUsd =
+    rawDownRemaining <= 0.01 ? 0 : Math.round(rawDownRemaining * 10000) / 10000;
+  const downPaymentPercentComplete =
+    downPaymentTargetUsd > 0
+      ? downPaymentRemainingUsd === 0
+        ? 100
+        : Math.min(100, Math.round((downPaymentPaidUsd / downPaymentTargetUsd) * 100))
+      : 100;
+  const financedPrincipalUsd = Math.max(
+    0,
+    Math.round((contractTotalUsd - Math.max(downPaymentTargetUsd, totalPaidUsd)) * 100) / 100
+  );
+
+  return {
+    planType,
+    contractTotalUsd,
+    totalPaidUsd,
+    remainingBalanceUsd,
+    paidPercent,
+    paymentHistory,
+    milestones,
+    downPaymentTargetUsd,
+    downPaymentPaidUsd,
+    downPaymentRemainingUsd,
+    downPaymentPercentComplete,
+    financedPrincipalUsd,
+  };
+};
+
+export const recordOrderPayment = (
+  orderId: string,
+  payment: {
+    amountUsd: number;
+    currencyAtPayment?: string;
+    channel: string;
+    reference?: string;
+    milestoneId?: string;
+    milestoneTitle?: string;
+    note?: string;
+    recordedBy?: string;
+  },
+  paymentPlansCfg?: PaymentPlansConfig
+): { order: CustomerOrder; transaction: OrderPaymentTransaction } | null => {
+  const orders = getOrders();
+  const index = orders.findIndex((o) => o.id === orderId);
+  if (index === -1) return null;
+
+  const targetOrder = orders[index];
+  const currentSummary = getOrderPaymentSummary(targetOrder, paymentPlansCfg);
+  const cleanAmountUsd = Math.min(
+    currentSummary.remainingBalanceUsd,
+    Math.max(0, Math.round((Number(payment.amountUsd) || 0) * 10000) / 10000)
+  );
+  if (cleanAmountUsd <= 0) return null;
+
+  const now = new Date().toISOString();
+  const displayCurr = normalizeCurrency(payment.currencyAtPayment || targetOrder.pricing.currency || 'USD');
+  const tx: OrderPaymentTransaction = {
+    id: `tx-${Date.now()}-${idxSeed()}`,
+    orderId,
+    amountUsd: cleanAmountUsd,
+    currencyAtPayment: displayCurr,
+    channel: payment.channel || 'Bank Wire / SWIFT / RTGS',
+    reference:
+      payment.reference?.trim() ||
+      `10A-${Math.floor(100000 + Math.random() * 900000)}`,
+    milestoneId: payment.milestoneId,
+    milestoneTitle: payment.milestoneTitle,
+    note: payment.note?.trim() || undefined,
+    status: 'confirmed',
+    recordedAt: now,
+    recordedBy: payment.recordedBy || targetOrder.customer.fullName || 'Homebuyer',
+  };
+
+  const nextHistory = [tx, ...currentSummary.paymentHistory];
+  const rawNextTotalPaid = currentSummary.totalPaidUsd + cleanAmountUsd;
+  const nextTotalPaid =
+    currentSummary.contractTotalUsd - rawNextTotalPaid <= 0.01
+      ? currentSummary.contractTotalUsd
+      : Math.min(
+          currentSummary.contractTotalUsd,
+          Math.round(rawNextTotalPaid * 10000) / 10000
+        );
+
+  // Recompute milestones after recording payment
+  const draftOrder: CustomerOrder = {
+    ...targetOrder,
+    pricing: {
+      ...targetOrder.pricing,
+      depositPaid: true,
+      amountPaidUsd: nextTotalPaid,
+      paymentHistory: nextHistory,
+    },
+  };
+  const nextSummary = getOrderPaymentSummary(draftOrder, paymentPlansCfg);
+
+  const receiptNote = {
+    id: `note-pay-${Date.now()}`,
+    author: 'Payment Portal',
+    text: `Received ${formatCurrency(cleanAmountUsd, displayCurr)} (${payment.milestoneTitle || 'Order Balance Deposit'}) via ${tx.channel}. Ref: ${tx.reference}. New remaining balance: ${formatCurrency(nextSummary.remainingBalanceUsd, displayCurr)}.`,
+    createdAt: now,
+  };
+
+  const updatedOrder: CustomerOrder = {
+    ...targetOrder,
+    updatedAt: now,
+    paymentMilestones: nextSummary.milestones,
+    pricing: {
+      ...targetOrder.pricing,
+      depositPaid: true,
+      amountPaidUsd: nextTotalPaid,
+      paymentHistory: nextHistory,
+      paymentMilestones: nextSummary.milestones,
+    },
+    internalNotes: [receiptNote, ...(targetOrder.internalNotes || [])],
+  };
+
+  orders[index] = updatedOrder;
+  saveOrders(orders);
+  return { order: updatedOrder, transaction: tx };
 };

@@ -50,7 +50,6 @@ import {
   Tag,
   Eye,
   LayoutGrid,
-  ExternalLink,
   ChevronLeft,
   ChevronRight,
   ArrowRight,
@@ -3627,17 +3626,6 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                     6. Add-ons &amp; Accessories
                   </h3>
                 </div>
-                <a
-                  href="/dashboard?tab=addons"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[10px] font-bold text-orange-800 border border-orange-200 transition-colors shadow-2xs group shrink-0 whitespace-nowrap"
-                  title="Manage add-on prices, specs, and availability in the Admin Dashboard"
-                >
-                  <Sliders className="w-3 h-3 text-orange-600 group-hover:rotate-45 transition-transform" />
-                  <span className="hidden sm:inline">Dashboard</span>
-                  <ExternalLink className="w-2.5 h-2.5 text-orange-400" />
-                </a>
               </div>
               <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">
                 Select modular add-ons below. Hover any <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gray-100 border border-gray-300 text-[9px] font-serif italic font-bold text-gray-700 mx-0.5">i</span> button for full specs.

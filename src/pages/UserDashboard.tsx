@@ -39,16 +39,35 @@ import {
   Wrench,
   ClipboardList,
   Share2,
+  Wallet,
+  Receipt,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAppConfig } from '../context/AppConfigContext';
-import { formatCurrency, normalizeCurrency, TWO_CURRENCIES } from '../utils/currency';
-import { getOrders, subscribeToOrders, syncOrdersCurrency } from '../utils/orderManager';
-import { UserSavedProject, CustomerOrder, HomeModelId, CustomizationState } from '../types';
+import {
+  formatCurrency,
+  normalizeCurrency,
+  TWO_CURRENCIES,
+  convertUSDToCurrency,
+  convertCurrencyToUSD,
+  getCurrencySymbol,
+  getExchangeRate,
+} from '../utils/currency';
+import {
+  getOrders,
+  subscribeToOrders,
+  syncOrdersCurrency,
+  getOrderPaymentSummary,
+  recordOrderPayment,
+} from '../utils/orderManager';
+import { mergePaymentPlansConfig } from '../utils/paymentPlans';
+import { UserSavedProject, CustomerOrder, CustomizationState } from '../types';
 import { BASE_MODELS } from '../data/models';
 import { updateCurrentUserProfile } from '../utils/authManager';
 import { CustomerProgressTracker } from '../components/dashboard/CustomerProgressTracker';
 import { SpecSheetModal } from '../components/SpecSheetModal';
+import { UnifiedAuthCard } from '../components/UnifiedAuthCard';
 
 export default function UserDashboard() {
   const navigate = useNavigate();
@@ -60,9 +79,6 @@ export default function UserDashboard() {
     deleteProject,
     renameProject,
     duplicateProject,
-    signInWithGoogle,
-    loginWithEmail,
-    registerWithEmail,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'models' | 'orders' | 'progress' | 'projects' | 'account'>('orders');
@@ -73,6 +89,238 @@ export default function UserDashboard() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [activeSpecSheetData, setActiveSpecSheetData] = useState<{ state: CustomizationState; totalPrice: number } | null>(null);
   const [copiedShareKey, setCopiedShareKey] = useState<string | null>(null);
+
+  const paymentPlansCfg = React.useMemo(
+    () => mergePaymentPlansConfig(config.paymentPlans),
+    [config.paymentPlans]
+  );
+
+  const acceptedPaymentChannels = React.useMemo(() => {
+    const enabled = (paymentPlansCfg.depositPolicy?.acceptedChannels || []).filter((c) => c.enabled);
+    return enabled.length > 0
+      ? enabled
+      : [
+          {
+            id: 'channel-bank-wire',
+            label: 'Bank Wire / SWIFT / RTGS',
+            details: 'Corporate escrow account settlement',
+            enabled: true,
+          },
+        ];
+  }, [paymentPlansCfg]);
+
+  const [paymentModalOrder, setPaymentModalOrder] = useState<CustomerOrder | null>(null);
+  const [paymentTargetMilestoneId, setPaymentTargetMilestoneId] = useState<string>('');
+  const [paymentAmountInput, setPaymentAmountInput] = useState<string>('');
+  const [paymentChannel, setPaymentChannel] = useState<string>('');
+  const [paymentReference, setPaymentReference] = useState<string>('');
+  const [paymentNote, setPaymentNote] = useState<string>('');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentSuccessToast, setPaymentSuccessToast] = useState<{
+    orderId: string;
+    amountUsd: number;
+    reference: string;
+    remainingUsd: number;
+  } | null>(null);
+  const [expandedLedgerIds, setExpandedLedgerIds] = useState<Record<string, boolean>>({});
+
+  const openPaymentModal = (
+    order: CustomerOrder,
+    opts?: { milestoneId?: string; suggestedUsd?: number }
+  ) => {
+    const summary = getOrderPaymentSummary(order, paymentPlansCfg);
+    if (summary.remainingBalanceUsd <= 0) return;
+
+    const activeCurr = normalizeCurrency(config.currency);
+    let defaultMilestoneId = opts?.milestoneId || '';
+    let suggestedUsd = opts?.suggestedUsd;
+
+    if (summary.planType === 'milestone') {
+      const targetStage = defaultMilestoneId
+        ? summary.milestones.find((m) => m.id === defaultMilestoneId)
+        : summary.milestones.find((m) => m.remainingAmount > 0);
+      if (targetStage) {
+        defaultMilestoneId = targetStage.id;
+        if (suggestedUsd === undefined) {
+          suggestedUsd = targetStage.remainingAmount;
+        }
+      }
+    } else if (summary.planType === 'bank_mortgage' || summary.planType === 'gov_scheme') {
+      if (suggestedUsd === undefined) {
+        suggestedUsd =
+          summary.downPaymentRemainingUsd > 0
+            ? summary.downPaymentRemainingUsd
+            : summary.remainingBalanceUsd;
+      }
+    } else if (suggestedUsd === undefined) {
+      suggestedUsd = summary.remainingBalanceUsd;
+    }
+
+    const boundedUsd = Math.min(
+      summary.remainingBalanceUsd,
+      Math.max(0.01, suggestedUsd ?? summary.remainingBalanceUsd)
+    );
+    const activeRate = getExchangeRate(activeCurr, config.exchangeRates);
+    const displayAmount =
+      activeCurr === 'USD'
+        ? Math.round(boundedUsd * 100) / 100
+        : Math.round(boundedUsd * activeRate * 100) / 100;
+    const formattedDisplay = Number.isInteger(displayAmount)
+      ? String(displayAmount)
+      : displayAmount.toFixed(2).replace(/\.?0+$/, '');
+
+    setPaymentModalOrder(order);
+    setPaymentTargetMilestoneId(defaultMilestoneId);
+    setPaymentAmountInput(formattedDisplay);
+    setPaymentChannel(acceptedPaymentChannels[0]?.label || 'Bank Wire / SWIFT / RTGS');
+    setPaymentReference(`10A-${Math.floor(100000 + Math.random() * 900000)}`);
+    setPaymentNote('');
+    setPaymentError(null);
+  };
+
+  const handleSubmitOrderPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentModalOrder) return;
+    setPaymentError(null);
+
+    const MIN_PAYMENT_GHS = 100;
+    const summary = getOrderPaymentSummary(paymentModalOrder, paymentPlansCfg);
+    const activeCurr = normalizeCurrency(config.currency);
+    const activeRate = getExchangeRate(activeCurr, config.exchangeRates);
+    const ghsRate = getExchangeRate('GHS', config.exchangeRates);
+    const minPaymentUsd = MIN_PAYMENT_GHS / Math.max(0.0001, ghsRate);
+    const minDisplay =
+      activeCurr === 'GHS'
+        ? MIN_PAYMENT_GHS
+        : Math.round(minPaymentUsd * activeRate * 100) / 100;
+
+    const enteredVal = parseFloat(paymentAmountInput);
+
+    if (!Number.isFinite(enteredVal) || enteredVal <= 0) {
+      setPaymentError('Please enter a valid payment or deposit amount greater than 0.');
+      return;
+    }
+
+    const matchedStage = paymentTargetMilestoneId
+      ? summary.milestones.find((m) => m.id === paymentTargetMilestoneId)
+      : undefined;
+
+    const targetDueUsd = matchedStage
+      ? matchedStage.remainingAmount
+      : summary.planType === 'bank_mortgage' || summary.planType === 'gov_scheme'
+      ? summary.downPaymentRemainingUsd > 0
+        ? summary.downPaymentRemainingUsd
+        : summary.remainingBalanceUsd
+      : summary.remainingBalanceUsd;
+
+    const stepRemainingDisplay =
+      activeCurr === 'USD'
+        ? Math.round(targetDueUsd * 100) / 100
+        : Math.round(targetDueUsd * activeRate * 100) / 100;
+
+    const maxAllowedDisplay =
+      activeCurr === 'USD'
+        ? Math.round(summary.remainingBalanceUsd * 100) / 100
+        : Math.round(summary.remainingBalanceUsd * activeRate * 100) / 100;
+
+    // Users can pay any amount >= 100 cedis (equivalent) until the step is finished.
+    // If less than 100 cedis remains on the current step, allow the exact remaining balance.
+    const isFinalSmallRemainder = stepRemainingDisplay > 0 && stepRemainingDisplay <= minDisplay + 0.01;
+    const effectiveMinDisplay = isFinalSmallRemainder ? stepRemainingDisplay : minDisplay;
+    const minTolerance = activeCurr === 'USD' ? 0.005 : 0.05;
+
+    if (enteredVal < effectiveMinDisplay - minTolerance) {
+      if (isFinalSmallRemainder) {
+        setPaymentError(
+          `Only ${formatCurrency(targetDueUsd, config.currency, { ratesMap: config.exchangeRates })} remains to finish this step. Please pay the remaining step balance.`
+        );
+      } else {
+        setPaymentError(
+          activeCurr === 'GHS'
+            ? 'Minimum payment is GH₵100 until you finish paying for this step.'
+            : `Minimum payment is GH₵100 (${formatCurrency(minPaymentUsd, config.currency, { ratesMap: config.exchangeRates })}) until you finish paying for this step.`
+        );
+      }
+      return;
+    }
+
+    const maxTolerance = activeCurr === 'USD' ? 0.02 : 0.5;
+    if (enteredVal > maxAllowedDisplay + maxTolerance) {
+      setPaymentError(
+        `Amount exceeds remaining balance (${formatCurrency(summary.remainingBalanceUsd, config.currency, { ratesMap: config.exchangeRates })}).`
+      );
+      return;
+    }
+
+    const rawAmountUsd =
+      activeCurr === 'USD'
+        ? enteredVal
+        : enteredVal / Math.max(0.0001, activeRate);
+
+    if (rawAmountUsd <= 0) {
+      setPaymentError('Entered amount is too small to process.');
+      return;
+    }
+
+    let amountUsd = Math.min(
+      summary.remainingBalanceUsd,
+      Math.round(rawAmountUsd * 10000) / 10000
+    );
+
+    // Snap cleanly when user submits the exact remaining balance for the current step or total contract
+    if (
+      targetDueUsd > 0 &&
+      targetDueUsd <= summary.remainingBalanceUsd &&
+      Math.abs(enteredVal - stepRemainingDisplay) <= maxTolerance
+    ) {
+      amountUsd = targetDueUsd;
+    } else if (Math.abs(enteredVal - maxAllowedDisplay) <= maxTolerance) {
+      amountUsd = summary.remainingBalanceUsd;
+    }
+
+    const targetLabel = matchedStage
+      ? matchedStage.title
+      : summary.planType === 'bank_mortgage' || summary.planType === 'gov_scheme'
+      ? 'Down Payment / Equity Deposit'
+      : summary.planType === 'full'
+      ? 'Turnkey Balance Payment'
+      : 'Order Balance Deposit';
+
+    const result = recordOrderPayment(
+      paymentModalOrder.id,
+      {
+        amountUsd,
+        currencyAtPayment: activeCurr,
+        channel: paymentChannel,
+        reference: paymentReference,
+        milestoneId: matchedStage?.id,
+        milestoneTitle: targetLabel,
+        note: paymentNote,
+        recordedBy: currentUser?.fullName || paymentModalOrder.customer.fullName,
+      },
+      paymentPlansCfg
+    );
+
+    if (!result) {
+      setPaymentError('Unable to record payment. Please check remaining balance and try again.');
+      return;
+    }
+
+    const updatedSummary = getOrderPaymentSummary(result.order, paymentPlansCfg);
+    setPaymentSuccessToast({
+      orderId: result.order.id,
+      amountUsd: result.transaction.amountUsd,
+      reference: result.transaction.reference,
+      remainingUsd: updatedSummary.remainingBalanceUsd,
+    });
+    setExpandedLedgerIds((prev) => ({ ...prev, [result.order.id]: true }));
+    setPaymentModalOrder(null);
+    setTimeout(() => {
+      setPaymentSuccessToast((prev) =>
+        prev?.reference === result.transaction.reference ? null : prev
+      );
+    }, 6000);
+  };
 
   const handleShareConfiguration = (key: string, relativePath: string) => {
     const shareUrl = `${window.location.origin}${relativePath}`;
@@ -126,14 +374,6 @@ export default function UserDashboard() {
   const [editFullName, setEditFullName] = useState(currentUser?.fullName || '');
   const [editPhone, setEditPhone] = useState(currentUser?.phone || '');
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
-
-  // Guest / Login Form state (if not logged in)
-  const [loginMode, setLoginMode] = useState<'signin' | 'register'>('signin');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authName, setAuthName] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
 
   // Load orders matching customer email or fallback to sample
   useEffect(() => {
@@ -273,52 +513,6 @@ export default function UserDashboard() {
     setTimeout(() => setProfileMessage(null), 3500);
   };
 
-  const handleGoogleSignIn = async () => {
-    setAuthLoading(true);
-    setAuthError(null);
-    const res = await signInWithGoogle();
-    setAuthLoading(false);
-    if (!res.success) {
-      setAuthError(res.error || 'Google sign in failed.');
-    }
-  };
-
-  const handleEmailAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-
-    if (loginMode === 'register') {
-      if (!authName.trim()) {
-        setAuthError('Please enter your full name.');
-        setAuthLoading(false);
-        return;
-      }
-      const res = await registerWithEmail(authName, authEmail, authPassword);
-      setAuthLoading(false);
-      if (!res.success) {
-        if ((res as any).code === 'auth/email-already-in-use') {
-          setLoginMode('signin');
-          setAuthError('Email already registered. Switched to Sign In mode.');
-        } else {
-          setAuthError(res.error || 'Registration failed.');
-        }
-      }
-    } else {
-      const res = await loginWithEmail(authEmail, authPassword);
-      setAuthLoading(false);
-      if (!res.success) {
-        setAuthError(res.error || 'Sign in failed. Check credentials.');
-      }
-    }
-  };
-
-  const handleDemoSignIn = async () => {
-    setAuthLoading(true);
-    await loginWithEmail('alex.morgan@example.com', 'password123');
-    setAuthLoading(false);
-  };
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-gray-900 flex flex-col font-sans selection:bg-orange-500 selection:text-white">
       {/* Top Brand Navigation Header */}
@@ -337,7 +531,7 @@ export default function UserDashboard() {
               <span>/</span>
               <span className="text-gray-900 font-bold flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-orange-600" />
-                User Client Portal
+                {currentUser ? 'User Client Portal' : 'Account Sign In'}
               </span>
             </div>
           </div>
@@ -403,139 +597,13 @@ export default function UserDashboard() {
       <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6">
         {!currentUser ? (
           /* =========================================================================
-             GUEST / UNREGISTERED USER SIGN-IN PROMPT
+             UNIFIED SIGN IN / SIGN UP FOR ALL USER TYPES
              ========================================================================= */
-          <div className="max-w-xl mx-auto my-8 bg-white rounded-3xl border border-gray-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-br from-orange-50 via-white to-gray-50 p-6 sm:p-8 border-b border-gray-200">
-              <div className="w-12 h-12 bg-orange-600 text-white rounded-2xl flex items-center justify-center mb-4 shadow-sm">
-                <User className="w-6 h-6" />
-              </div>
-              <h1 className="text-2xl font-black text-gray-950 tracking-tight">
-                Access Your User Dashboard
-              </h1>
-              <p className="text-xs sm:text-sm text-gray-500 mt-1.5 leading-relaxed">
-                Manage your saved 3D modular home projects, track production slot reservations,
-                and review engineering specifications in real time.
-              </p>
-            </div>
-
-            <div className="p-6 sm:p-8 space-y-5">
-              {/* Google Fast Sign In */}
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={authLoading}
-                className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-gray-300 hover:bg-gray-50 text-xs sm:text-sm font-bold text-gray-800 transition-all shadow-2xs cursor-pointer hover:border-gray-400"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                  />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="relative flex items-center justify-center">
-                <div className="border-t border-gray-200 w-full" />
-                <span className="bg-white px-3 text-[11px] uppercase font-bold text-gray-400 absolute tracking-wider">
-                  Or with email
-                </span>
-              </div>
-
-              {authError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-red-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-                  <span>{authError}</span>
-                </div>
-              )}
-
-              {/* Email Form */}
-              <form onSubmit={handleEmailAuth} className="space-y-3.5">
-                {loginMode === 'register' && (
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={authName}
-                      onChange={(e) => setAuthName(e.target.value)}
-                      placeholder="Jane Doe"
-                      className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    required
-                    value={authEmail}
-                    onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="jane@example.com"
-                    className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs sm:text-sm transition-all shadow-xs cursor-pointer disabled:opacity-50"
-                >
-                  {authLoading ? 'Verifying...' : loginMode === 'register' ? 'Create Account' : 'Sign In'}
-                </button>
-              </form>
-
-              {/* Mode Switch & Demo Login */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginMode(loginMode === 'signin' ? 'register' : 'signin');
-                    setAuthError(null);
-                  }}
-                  className="text-orange-600 font-bold hover:underline cursor-pointer"
-                >
-                  {loginMode === 'signin'
-                    ? "Don't have an account? Sign up"
-                    : 'Already registered? Sign in'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDemoSignIn}
-                  disabled={authLoading}
-                  className="text-gray-500 hover:text-gray-900 font-medium underline cursor-pointer"
-                >
-                  Use Demo Account (Alex Morgan)
-                </button>
-              </div>
-            </div>
+          <div className="my-8 flex items-center justify-center">
+            <UnifiedAuthCard
+              showFooterLinks
+              onCustomerAuthenticated={() => navigate('/user-dashboard')}
+            />
           </div>
         ) : (
           /* =========================================================================
@@ -1517,11 +1585,65 @@ export default function UserDashboard() {
                         text: 'text-gray-700',
                       };
 
+                      const paymentSummary = getOrderPaymentSummary(order, paymentPlansCfg);
+                      const isLedgerExpanded = Boolean(expandedLedgerIds[order.id]);
+                      const planBadgeMeta =
+                        paymentSummary.planType === 'full'
+                          ? {
+                              label: 'Full Turnkey Payment',
+                              className: 'bg-blue-100 text-blue-800 border border-blue-200',
+                              subtitle:
+                                'Single turnkey invoice covering house, freight, port clearing, and assembly',
+                            }
+                          : paymentSummary.planType === 'bank_mortgage'
+                          ? {
+                              label: `Bank Mortgage (${order.pricing.financingDetails?.providerName || 'Partner Bank'})`,
+                              className: 'bg-indigo-100 text-indigo-800 border border-indigo-200',
+                              subtitle:
+                                'Track buyer down payment escrow & remaining balance alongside bank underwriting',
+                            }
+                          : paymentSummary.planType === 'gov_scheme'
+                          ? {
+                              label: 'Government Housing Scheme (NHF)',
+                              className: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+                              subtitle:
+                                'Track beneficiary down payment, subsidized principal & remaining balance',
+                            }
+                          : {
+                              label: `Milestone Payment Plan (${paymentSummary.milestones.length} Stages)`,
+                              className: 'bg-orange-100 text-orange-800 border border-orange-200',
+                              subtitle:
+                                'Track payments stage by stage, view remaining stage balances, and pay anytime',
+                            };
+
                       return (
                         <div
                           key={order.id}
                           className="bg-white rounded-3xl border border-gray-200 p-6 shadow-xs hover:shadow-md transition-all"
                         >
+                          {paymentSuccessToast?.orderId === order.id && (
+                            <div className="mb-4 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>
+                                  <strong>Payment Confirmed:</strong>{' '}
+                                  {formatCurrency(paymentSuccessToast.amountUsd, config.currency, {
+                                    ratesMap: config.exchangeRates,
+                                  })}{' '}
+                                  credited (Ref:{' '}
+                                  <span className="font-mono font-bold">{paymentSuccessToast.reference}</span>).
+                                  Remaining balance:{' '}
+                                  <strong>
+                                    {formatCurrency(paymentSuccessToast.remainingUsd, config.currency, {
+                                      ratesMap: config.exchangeRates,
+                                    })}
+                                  </strong>
+                                  .
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
                           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-gray-100">
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
@@ -1530,13 +1652,13 @@ export default function UserDashboard() {
                                 </span>
                                 {(order.isSpecialRequest || order.id.startsWith('SR-')) && (
                                   <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                                    ⭐ Special Request
+                                    Special Request
                                   </span>
                                 )}
                                 <span
                                   className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${currentStatus.bg} ${currentStatus.text}`}
                                 >
-                                  {order.isSpecialRequest ? 'Pending Admin Review' : currentStatus.label}
+                                  {order.isSpecialRequest ? 'Pending Review' : currentStatus.label}
                                 </span>
                               </div>
                               <h3 className="text-lg font-black text-gray-950 mt-1">
@@ -1562,10 +1684,32 @@ export default function UserDashboard() {
                                 Total Build Investment
                               </div>
                               <div className="text-xl font-black text-gray-900 font-mono mt-0.5">
-                                {formatCurrency(order.pricing.totalPrice, config.currency)}
+                                {formatCurrency(paymentSummary.contractTotalUsd, config.currency, {
+                                  ratesMap: config.exchangeRates,
+                                })}
                               </div>
-                              <div className="text-xs font-semibold text-emerald-600">
-                                Deposit Paid: {formatCurrency(order.pricing.depositDue, config.currency)} (Fully Refundable)
+                              <div className="flex flex-wrap md:justify-end items-center gap-x-3 gap-y-0.5 mt-1 text-xs">
+                                <span className="font-semibold text-emerald-600">
+                                  Paid:{' '}
+                                  {formatCurrency(paymentSummary.totalPaidUsd, config.currency, {
+                                    ratesMap: config.exchangeRates,
+                                  })}
+                                </span>
+                                <span className="text-gray-300">•</span>
+                                <span
+                                  className={`font-bold ${
+                                    paymentSummary.remainingBalanceUsd <= 0
+                                      ? 'text-emerald-700'
+                                      : 'text-orange-600'
+                                  }`}
+                                >
+                                  Balance:{' '}
+                                  {paymentSummary.remainingBalanceUsd <= 0
+                                    ? 'Settled'
+                                    : formatCurrency(paymentSummary.remainingBalanceUsd, config.currency, {
+                                        ratesMap: config.exchangeRates,
+                                      })}
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -1652,219 +1796,497 @@ export default function UserDashboard() {
                             </div>
                           </div>
 
-                          {/* PAYMENT OPTION SELECTED BY CUSTOMER */}
-                          <div className="mt-4 pt-4 border-t border-gray-100">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                              <div className="flex items-center gap-2">
-                                <CreditCard className="w-4 h-4 text-orange-600" />
-                                <span className="font-extrabold text-xs text-gray-950 uppercase tracking-wider">
-                                  Selected Payment Option
-                                </span>
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                  order.pricing.paymentOption === 'full'
-                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                                    : order.pricing.paymentOption === 'bank_mortgage'
-                                    ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                                    : order.pricing.paymentOption === 'gov_scheme'
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                    : 'bg-orange-100 text-orange-800 border border-orange-200'
-                                }`}>
-                                  {order.pricing.paymentOption === 'full'
-                                    ? 'Full Turnkey Payment'
-                                    : order.pricing.paymentOption === 'bank_mortgage'
-                                    ? `Bank Mortgage (${order.pricing.financingDetails?.providerName || 'Partner Bank'})`
-                                    : order.pricing.paymentOption === 'gov_scheme'
-                                    ? 'Government Housing Scheme (NHF)'
-                                    : 'Milestone Payment Plan (4 Stages)'}
-                                </span>
+                          {/* PAYMENT PLAN TRACKING, BALANCE & ADDITIONAL DEPOSITS */}
+                          <div className="mt-4 pt-4 border-t border-gray-100 space-y-4">
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <CreditCard className="w-4 h-4 text-orange-600" />
+                                  <span className="font-extrabold text-xs text-gray-950 uppercase tracking-wider">
+                                    Payment Plan &amp; Balance Tracker
+                                  </span>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${planBadgeMeta.className}`}>
+                                    {planBadgeMeta.label}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-gray-500 font-medium">
+                                  {planBadgeMeta.subtitle}
+                                </p>
                               </div>
 
-                              <span className="text-[11px] text-gray-500 font-medium">
-                                {order.pricing.paymentOption === 'full'
-                                  ? 'Single turnkey invoice covering house, freight, port clearing, and assembly'
-                                  : order.pricing.paymentOption === 'bank_mortgage'
-                                  ? 'Structured commercial mortgage pre-qualification with partner banking institution'
-                                  : order.pricing.paymentOption === 'gov_scheme'
-                                  ? 'Concessional subsidized interest rate facility via National Housing and Mortgage Fund'
-                                  : 'Pay progressively: House first, then ocean freight, local clearance/transport, and installation'}
-                              </span>
+                              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedLedgerIds((prev) => ({
+                                      ...prev,
+                                      [order.id]: !prev[order.id],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-xs transition-colors cursor-pointer"
+                                >
+                                  <Receipt className="w-3.5 h-3.5 text-gray-500" />
+                                  <span>
+                                    History ({paymentSummary.paymentHistory.length})
+                                  </span>
+                                </button>
+
+                                {paymentSummary.remainingBalanceUsd > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentModal(order)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs transition-all shadow-xs cursor-pointer active:scale-95"
+                                  >
+                                    <Wallet className="w-3.5 h-3.5" />
+                                    <span>Make Payment / Deposit</span>
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-extrabold text-xs">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Contract Paid in Full</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
-                            {order.pricing.paymentOption === 'full' ? (
-                              <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                            {/* Contract Balance Progress Summary Bar */}
+                            <div className="p-3.5 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-2.5">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-gray-400">
+                                    Contract Total
+                                  </div>
+                                  <div className="font-mono font-black text-gray-900 mt-0.5">
+                                    {formatCurrency(paymentSummary.contractTotalUsd, config.currency, {
+                                      ratesMap: config.exchangeRates,
+                                    })}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-gray-400">
+                                    Total Paid &amp; Deposits
+                                  </div>
+                                  <div className="font-mono font-black text-emerald-700 mt-0.5">
+                                    {formatCurrency(paymentSummary.totalPaidUsd, config.currency, {
+                                      ratesMap: config.exchangeRates,
+                                    })}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-gray-400">
+                                    Remaining Balance
+                                  </div>
+                                  <div
+                                    className={`font-mono font-black mt-0.5 ${
+                                      paymentSummary.remainingBalanceUsd <= 0
+                                        ? 'text-emerald-700'
+                                        : 'text-orange-600'
+                                    }`}
+                                  >
+                                    {formatCurrency(paymentSummary.remainingBalanceUsd, config.currency, {
+                                      ratesMap: config.exchangeRates,
+                                    })}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-bold uppercase text-gray-400">
+                                    Settlement Progress
+                                  </div>
+                                  <div className="font-mono font-black text-gray-900 mt-0.5">
+                                    {paymentSummary.paidPercent}% Paid
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-500 ${
+                                    paymentSummary.paidPercent >= 100
+                                      ? 'bg-emerald-600'
+                                      : 'bg-gradient-to-r from-orange-500 to-emerald-500'
+                                  }`}
+                                  style={{ width: `${paymentSummary.paidPercent}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Plan-Specific Breakdown */}
+                            {paymentSummary.planType === 'full' ? (
+                              <div className="p-4 bg-blue-50/50 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                                 <div className="space-y-1">
                                   <div className="text-xs font-bold text-gray-900">
                                     Consolidated Turnkey Settlement
                                   </div>
-                                  <p className="text-[11px] text-gray-500 max-w-lg">
-                                    All factory manufacturing costs, international freight shipping, destination port clearance, and certified on-site assembly are combined into one streamlined contract.
+                                  <p className="text-[11px] text-gray-600 max-w-xl">
+                                    Pay the remaining turnkey invoice balance at once or submit partial escrow deposits toward your consolidated contract before factory dispatch.
                                   </p>
                                 </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-xs font-bold text-gray-400 uppercase">Total Contract</div>
-                                  <div className="text-lg font-black text-gray-950 font-mono">
-                                    {formatCurrency(order.pricing.totalPrice, config.currency)}
+                                {paymentSummary.remainingBalanceUsd > 0 && (
+                                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPaymentModal(order, {
+                                          suggestedUsd: Math.round(paymentSummary.remainingBalanceUsd * 0.25),
+                                        })
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-gray-800 text-xs font-bold cursor-pointer"
+                                    >
+                                      Add Deposit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPaymentModal(order, {
+                                          suggestedUsd: paymentSummary.remainingBalanceUsd,
+                                        })
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shadow-2xs"
+                                    >
+                                      Pay Full Balance ({formatCurrency(paymentSummary.remainingBalanceUsd, config.currency, { ratesMap: config.exchangeRates })})
+                                    </button>
                                   </div>
-                                  <div className="text-[11px] font-semibold text-emerald-600">
-                                    {formatCurrency(order.pricing.depositDue, config.currency)} Deposit Paid
+                                )}
+                              </div>
+                            ) : paymentSummary.planType === 'bank_mortgage' ? (
+                              <div className="p-4 bg-blue-50/70 rounded-2xl border border-blue-200 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="space-y-1">
+                                    <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5 flex-wrap">
+                                      <span>Bank Mortgage Pre-Qualification Facility</span>
+                                      <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold">
+                                        {order.pricing.financingDetails?.providerName || 'Partner Bank'}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-gray-600 max-w-xl leading-relaxed">
+                                      Buyer Down Payment Requirement: {order.pricing.financingDetails?.downPaymentPercent || 20}% (
+                                      {formatCurrency(paymentSummary.downPaymentTargetUsd, config.currency, {
+                                        ratesMap: config.exchangeRates,
+                                      })}
+                                      ) • Financed Principal:{' '}
+                                      {formatCurrency(paymentSummary.financedPrincipalUsd, config.currency, {
+                                        ratesMap: config.exchangeRates,
+                                      })}{' '}
+                                      over {order.pricing.financingDetails?.tenureYears || 15} years.
+                                    </p>
                                   </div>
+                                  <div className="text-left sm:text-right shrink-0">
+                                    <div className="text-[10px] font-bold text-blue-700 uppercase">
+                                      Est. Monthly Installment
+                                    </div>
+                                    <div className="text-base font-black text-blue-950 font-mono">
+                                      ~{formatCurrency(order.pricing.financingDetails?.estimatedMonthlyPayment || Math.round(order.pricing.totalPrice * 0.015), config.currency, { ratesMap: config.exchangeRates })}/mo
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Buyer Down Payment Progress */}
+                                <div className="p-3 bg-white/80 rounded-xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex-1 space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="font-bold text-gray-800">
+                                        Buyer Down Payment Escrow ({paymentSummary.downPaymentPercentComplete}%)
+                                      </span>
+                                      <span className="font-mono font-bold text-blue-900">
+                                        Paid {formatCurrency(paymentSummary.downPaymentPaidUsd, config.currency, { ratesMap: config.exchangeRates })} / {formatCurrency(paymentSummary.downPaymentTargetUsd, config.currency, { ratesMap: config.exchangeRates })}
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-blue-600 rounded-full transition-all"
+                                        style={{ width: `${paymentSummary.downPaymentPercentComplete}%` }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {paymentSummary.remainingBalanceUsd > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPaymentModal(order, {
+                                          suggestedUsd:
+                                            paymentSummary.downPaymentRemainingUsd > 0
+                                              ? paymentSummary.downPaymentRemainingUsd
+                                              : paymentSummary.remainingBalanceUsd,
+                                        })
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                                    >
+                                      {paymentSummary.downPaymentRemainingUsd > 0
+                                        ? `Pay Down Payment (${formatCurrency(paymentSummary.downPaymentRemainingUsd, config.currency, { ratesMap: config.exchangeRates })})`
+                                        : 'Add Equity / Bank Tranche'}
+                                    </button>
+                                  )}
                                 </div>
                               </div>
-                            ) : order.pricing.paymentOption === 'bank_mortgage' ? (
-                              <div className="p-4 bg-blue-50/70 rounded-2xl border border-blue-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                                <div className="space-y-1">
-                                  <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                                    <span>Bank Mortgage Pre-Qualification Facility</span>
-                                    <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold">
-                                      {order.pricing.financingDetails?.providerName || 'Partner Bank'}
-                                    </span>
+                            ) : paymentSummary.planType === 'gov_scheme' ? (
+                              <div className="p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="space-y-1">
+                                    <div className="text-xs font-bold text-emerald-950 flex items-center gap-1.5 flex-wrap">
+                                      <span>National Housing and Mortgage Fund (NHF) Intake</span>
+                                      <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">
+                                        11.5% Subsidized
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-gray-600 max-w-xl leading-relaxed">
+                                      Required Equity Down Payment: {order.pricing.financingDetails?.downPaymentPercent || 15}% (
+                                      {formatCurrency(paymentSummary.downPaymentTargetUsd, config.currency, {
+                                        ratesMap: config.exchangeRates,
+                                      })}
+                                      ) • Subsidized Principal:{' '}
+                                      {formatCurrency(paymentSummary.financedPrincipalUsd, config.currency, {
+                                        ratesMap: config.exchangeRates,
+                                      })}{' '}
+                                      over {order.pricing.financingDetails?.tenureYears || 20} years.
+                                    </p>
                                   </div>
-                                  <p className="text-[11px] text-gray-600 max-w-lg leading-relaxed">
-                                    Dossier staged for mortgage underwriting. Down Payment: {order.pricing.financingDetails?.downPaymentPercent || 20}% ({formatCurrency(order.pricing.financingDetails?.downPaymentAmount || order.pricing.totalPrice * 0.2, config.currency)}) with loan term of {order.pricing.financingDetails?.tenureYears || 15} years.
-                                  </p>
+                                  <div className="text-left sm:text-right shrink-0">
+                                    <div className="text-[10px] font-bold text-emerald-700 uppercase">
+                                      Concessional Monthly
+                                    </div>
+                                    <div className="text-base font-black text-emerald-950 font-mono">
+                                      ~{formatCurrency(order.pricing.financingDetails?.estimatedMonthlyPayment || Math.round(order.pricing.totalPrice * 0.011), config.currency, { ratesMap: config.exchangeRates })}/mo
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-xs font-bold text-blue-700 uppercase">Est. Monthly Installment</div>
-                                  <div className="text-lg font-black text-blue-950 font-mono">
-                                    ~{formatCurrency(order.pricing.financingDetails?.estimatedMonthlyPayment || Math.round(order.pricing.totalPrice * 0.015), config.currency)}/mo
+
+                                <div className="p-3 bg-white/80 rounded-xl border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  <div className="flex-1 space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="font-bold text-gray-800">
+                                        Beneficiary Down Payment Progress ({paymentSummary.downPaymentPercentComplete}%)
+                                      </span>
+                                      <span className="font-mono font-bold text-emerald-900">
+                                        Paid {formatCurrency(paymentSummary.downPaymentPaidUsd, config.currency, { ratesMap: config.exchangeRates })} / {formatCurrency(paymentSummary.downPaymentTargetUsd, config.currency, { ratesMap: config.exchangeRates })}
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-emerald-600 rounded-full transition-all"
+                                        style={{ width: `${paymentSummary.downPaymentPercentComplete}%` }}
+                                      />
+                                    </div>
                                   </div>
-                                  <div className="text-[11px] font-semibold text-emerald-600">
-                                    {formatCurrency(order.pricing.depositDue, config.currency)} Priority Slot Secured
-                                  </div>
-                                </div>
-                              </div>
-                            ) : order.pricing.paymentOption === 'gov_scheme' ? (
-                              <div className="p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                                <div className="space-y-1">
-                                  <div className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                                    <span>National Housing and Mortgage Fund (NHF) Intake</span>
-                                    <span className="text-[10px] font-mono bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">
-                                      11.5% Subsidized
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-gray-600 max-w-lg leading-relaxed">
-                                    Public sector and affordable housing concession. Down Payment: 15% ({formatCurrency(order.pricing.financingDetails?.downPaymentAmount || order.pricing.totalPrice * 0.15, config.currency)}) over 20-year concessional term.
-                                  </p>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-xs font-bold text-emerald-700 uppercase">Concessional Monthly</div>
-                                  <div className="text-lg font-black text-emerald-950 font-mono">
-                                    ~{formatCurrency(order.pricing.financingDetails?.estimatedMonthlyPayment || Math.round(order.pricing.totalPrice * 0.011), config.currency)}/mo
-                                  </div>
-                                  <div className="text-[11px] font-semibold text-emerald-600">
-                                    {formatCurrency(order.pricing.depositDue, config.currency)} Priority Slot Secured
-                                  </div>
+
+                                  {paymentSummary.remainingBalanceUsd > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPaymentModal(order, {
+                                          suggestedUsd:
+                                            paymentSummary.downPaymentRemainingUsd > 0
+                                              ? paymentSummary.downPaymentRemainingUsd
+                                              : paymentSummary.remainingBalanceUsd,
+                                        })
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                                    >
+                                      {paymentSummary.downPaymentRemainingUsd > 0
+                                        ? `Pay Down Payment (${formatCurrency(paymentSummary.downPaymentRemainingUsd, config.currency, { ratesMap: config.exchangeRates })})`
+                                        : 'Add Scheme Deposit'}
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             ) : (
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                {/* Tranche 1: House Manufacturing */}
-                                <div className="p-3.5 bg-orange-50/60 rounded-2xl border border-orange-200/80 flex flex-col justify-between">
-                                  <div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[10px] font-mono font-bold bg-orange-100 text-orange-800 px-1.5 py-0.2 rounded">
-                                        Stage 1
-                                      </span>
-                                      <Home className="w-3.5 h-3.5 text-orange-600" />
+                                {paymentSummary.milestones.map((ms) => {
+                                  const isPaid = ms.status === 'paid';
+                                  const isPartial = ms.status === 'partial';
+                                  const isDueNow = ms.status === 'due_now';
+                                  const stagePct =
+                                    ms.amount > 0
+                                      ? Math.min(100, Math.round((ms.paidAmount / ms.amount) * 100))
+                                      : 0;
+
+                                  const themeClasses =
+                                    isPaid
+                                      ? 'bg-emerald-50/70 border-emerald-200'
+                                      : isDueNow || isPartial
+                                      ? 'bg-orange-50/70 border-orange-200'
+                                      : 'bg-gray-50/80 border-gray-200';
+
+                                  const StageIcon =
+                                    ms.stageKey === 'international_freight'
+                                      ? Ship
+                                      : ms.stageKey === 'clearing_transport'
+                                      ? Truck
+                                      : ms.stageKey === 'installation'
+                                      ? Wrench
+                                      : Home;
+
+                                  return (
+                                    <div
+                                      key={ms.id}
+                                      className={`p-3.5 rounded-2xl border flex flex-col justify-between transition-all ${themeClasses}`}
+                                    >
+                                      <div>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span
+                                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                                              isPaid
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : isPartial
+                                                ? 'bg-amber-100 text-amber-800'
+                                                : isDueNow
+                                                ? 'bg-orange-100 text-orange-800'
+                                                : 'bg-gray-200 text-gray-700'
+                                            }`}
+                                          >
+                                            Stage {ms.stageNumber}
+                                          </span>
+                                          <StageIcon
+                                            className={`w-3.5 h-3.5 ${
+                                              isPaid
+                                                ? 'text-emerald-600'
+                                                : isDueNow || isPartial
+                                                ? 'text-orange-600'
+                                                : 'text-gray-400'
+                                            }`}
+                                          />
+                                        </div>
+
+                                        <div className="font-extrabold text-xs text-gray-950 mt-1.5 line-clamp-2">
+                                          {ms.title.replace(/^\d+\.\s*/, '')}
+                                        </div>
+                                        <p className="text-[10px] text-gray-500 mt-0.5 leading-snug line-clamp-2">
+                                          {ms.timing || ms.description}
+                                        </p>
+                                      </div>
+
+                                      <div className="pt-2.5 mt-2.5 border-t border-black/10 space-y-2">
+                                        <div className="flex items-baseline justify-between gap-1">
+                                          <span className="text-[10px] text-gray-500 font-semibold">
+                                            Stage Total:
+                                          </span>
+                                          <span className="text-sm font-black text-gray-950 font-mono">
+                                            {formatCurrency(ms.amount, config.currency, {
+                                              ratesMap: config.exchangeRates,
+                                            })}
+                                          </span>
+                                        </div>
+
+                                        <div className="w-full h-1.5 bg-black/10 rounded-full overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full transition-all ${
+                                              isPaid ? 'bg-emerald-600' : 'bg-orange-500'
+                                            }`}
+                                            style={{ width: `${stagePct}%` }}
+                                          />
+                                        </div>
+
+                                        <div className="flex items-center justify-between text-[10px]">
+                                          <span className="text-emerald-700 font-bold">
+                                            Paid:{' '}
+                                            {formatCurrency(ms.paidAmount, config.currency, {
+                                              ratesMap: config.exchangeRates,
+                                            })}
+                                          </span>
+                                          <span
+                                            className={`font-bold ${
+                                              isPaid ? 'text-emerald-700' : 'text-orange-700'
+                                            }`}
+                                          >
+                                            {isPaid
+                                              ? 'Settled'
+                                              : `Due: ${formatCurrency(ms.remainingAmount, config.currency, {
+                                                  ratesMap: config.exchangeRates,
+                                                })}`}
+                                          </span>
+                                        </div>
+
+                                        {isPaid ? (
+                                          <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1 pt-0.5">
+                                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                            <span>Paid in Full</span>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openPaymentModal(order, {
+                                                milestoneId: ms.id,
+                                                suggestedUsd: ms.remainingAmount,
+                                              })
+                                            }
+                                            className="w-full py-1.5 px-2.5 rounded-xl bg-gray-950 hover:bg-orange-600 text-white text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1"
+                                          >
+                                            <Plus className="w-3 h-3" />
+                                            <span>
+                                              {isPartial
+                                                ? 'Pay Remaining Stage'
+                                                : 'Pay Stage / Deposit'}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
-                                    <div className="font-extrabold text-xs text-gray-950 mt-1.5">
-                                      House Manufacturing
-                                    </div>
-                                    <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                      Paid separately upfront. Covers steel frame, SIP insulation &amp; interior finishes.
-                                    </p>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Recorded Payment & Deposit Ledger */}
+                            {isLedgerExpanded && (
+                              <div className="p-4 bg-white rounded-2xl border border-gray-200 space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-900 uppercase tracking-wider">
+                                    <Receipt className="w-3.5 h-3.5 text-orange-600" />
+                                    <span>Payment &amp; Deposit Receipts</span>
                                   </div>
-                                  <div className="pt-2 mt-2 border-t border-orange-200/60">
-                                    <div className="text-sm font-black text-gray-900 font-mono">
-                                      {formatCurrency(order.pricing.basePrice + (order.pricing.optionsTotal || 0), config.currency)}
-                                    </div>
-                                    <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                                      <span>Deposit Confirmed</span>
-                                    </div>
-                                  </div>
+                                  <span className="text-[11px] font-mono text-gray-500">
+                                    {paymentSummary.paymentHistory.length} recorded
+                                  </span>
                                 </div>
 
-                                {/* Tranche 2: International Ocean Freight */}
-                                <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200/80 flex flex-col justify-between">
-                                  <div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[10px] font-mono font-bold bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded">
-                                        Stage 2
-                                      </span>
-                                      <Ship className="w-3.5 h-3.5 text-blue-600" />
-                                    </div>
-                                    <div className="font-extrabold text-xs text-gray-950 mt-1.5">
-                                      International Freight
-                                    </div>
-                                    <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                      Pay after factory finishes manufacturing the house before port dispatch.
-                                    </p>
+                                {paymentSummary.paymentHistory.length === 0 ? (
+                                  <p className="text-xs text-gray-500 py-2">
+                                    No deposits recorded yet. Use "Make Payment / Deposit" to log your first installment.
+                                  </p>
+                                ) : (
+                                  <div className="divide-y divide-gray-100">
+                                    {paymentSummary.paymentHistory.map((tx) => (
+                                      <div
+                                        key={tx.id}
+                                        className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                      >
+                                        <div className="space-y-0.5 min-w-0">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="font-bold text-gray-900">
+                                              {tx.milestoneTitle || 'Order Payment'}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px] font-bold">
+                                              {tx.reference}
+                                            </span>
+                                          </div>
+                                          <div className="text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
+                                            <span>{new Date(tx.recordedAt).toLocaleString()}</span>
+                                            <span>•</span>
+                                            <span>{tx.channel}</span>
+                                            {tx.note && (
+                                              <>
+                                                <span>•</span>
+                                                <span className="italic truncate max-w-xs">{tx.note}</span>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <div className="text-left sm:text-right shrink-0">
+                                          <div className="font-mono font-black text-emerald-700">
+                                            +
+                                            {formatCurrency(tx.amountUsd, config.currency, {
+                                              ratesMap: config.exchangeRates,
+                                            })}
+                                          </div>
+                                          <div className="text-[10px] text-emerald-600 font-bold uppercase">
+                                            Confirmed
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))}
                                   </div>
-                                  <div className="pt-2 mt-2 border-t border-blue-200/60">
-                                    <div className="text-sm font-black text-gray-900 font-mono">
-                                      {formatCurrency(order.pricing.freightCost || 4500, config.currency)}
-                                    </div>
-                                    <div className="text-[10px] font-bold text-blue-700 flex items-center gap-1 mt-0.5">
-                                      <Clock className="w-3 h-3 text-blue-600 shrink-0" />
-                                      <span>Due Post-Manufacturing</span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Tranche 3: Port Clearing & Site Transport */}
-                                <div className="p-3.5 bg-purple-50/60 rounded-2xl border border-purple-200/80 flex flex-col justify-between">
-                                  <div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[10px] font-mono font-bold bg-purple-100 text-purple-800 px-1.5 py-0.2 rounded">
-                                        Stage 3
-                                      </span>
-                                      <Truck className="w-3.5 h-3.5 text-purple-600" />
-                                    </div>
-                                    <div className="font-extrabold text-xs text-gray-950 mt-1.5">
-                                      Port Clearing &amp; Transport
-                                    </div>
-                                    <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                      Pay when container arrives at destination port for customs &amp; site haul.
-                                    </p>
-                                  </div>
-                                  <div className="pt-2 mt-2 border-t border-purple-200/60">
-                                    <div className="text-sm font-black text-gray-900 font-mono">
-                                      {formatCurrency(order.pricing.clearingTransportCost || 2800, config.currency)}
-                                    </div>
-                                    <div className="text-[10px] font-bold text-purple-700 flex items-center gap-1 mt-0.5">
-                                      <Clock className="w-3 h-3 text-purple-600 shrink-0" />
-                                      <span>Due on Port Arrival</span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Tranche 4: On-Site Installation */}
-                                <div className="p-3.5 bg-emerald-50/60 rounded-2xl border border-emerald-200/80 flex flex-col justify-between">
-                                  <div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
-                                        Stage 4
-                                      </span>
-                                      <Wrench className="w-3.5 h-3.5 text-emerald-600" />
-                                    </div>
-                                    <div className="font-extrabold text-xs text-gray-950 mt-1.5">
-                                      On-Site Installation
-                                    </div>
-                                    <p className="text-[10px] text-gray-500 mt-0.5 leading-snug">
-                                      Pay upon container arrival on site for certified unfolding &amp; MEP hookup.
-                                    </p>
-                                  </div>
-                                  <div className="pt-2 mt-2 border-t border-emerald-200/60">
-                                    <div className="text-sm font-black text-gray-900 font-mono">
-                                      {formatCurrency(order.pricing.installationCost || 2700, config.currency)}
-                                    </div>
-                                    <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
-                                      <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
-                                      <span>Due upon Site Arrival</span>
-                                    </div>
-                                  </div>
-                                </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -2053,6 +2475,406 @@ export default function UserDashboard() {
           onClose={() => setActiveSpecSheetData(null)}
         />
       )}
+
+      {/* Make Payment / Additional Deposit Modal */}
+      {paymentModalOrder && (() => {
+        const modalSummary = getOrderPaymentSummary(paymentModalOrder, paymentPlansCfg);
+        const activeCurr = normalizeCurrency(config.currency);
+        const currSymbol = getCurrencySymbol(activeCurr);
+        const selectedStage = paymentTargetMilestoneId
+          ? modalSummary.milestones.find((m) => m.id === paymentTargetMilestoneId)
+          : undefined;
+
+        const MIN_PAYMENT_GHS = 100;
+        const activeRate = getExchangeRate(activeCurr, config.exchangeRates);
+        const ghsRate = getExchangeRate('GHS', config.exchangeRates);
+        const minPaymentUsd = MIN_PAYMENT_GHS / Math.max(0.0001, ghsRate);
+        const minDisplay =
+          activeCurr === 'GHS'
+            ? MIN_PAYMENT_GHS
+            : Math.round(minPaymentUsd * activeRate * 100) / 100;
+
+        const targetTotalUsd = selectedStage
+          ? selectedStage.amount
+          : modalSummary.planType === 'bank_mortgage' || modalSummary.planType === 'gov_scheme'
+          ? modalSummary.downPaymentRemainingUsd > 0
+            ? modalSummary.downPaymentTargetUsd
+            : modalSummary.contractTotalUsd
+          : modalSummary.contractTotalUsd;
+
+        const targetPaidUsd = selectedStage
+          ? selectedStage.paidAmount
+          : modalSummary.planType === 'bank_mortgage' || modalSummary.planType === 'gov_scheme'
+          ? modalSummary.downPaymentRemainingUsd > 0
+            ? modalSummary.downPaymentPaidUsd
+            : modalSummary.totalPaidUsd
+          : modalSummary.totalPaidUsd;
+
+        const targetDueUsd = selectedStage
+          ? selectedStage.remainingAmount
+          : modalSummary.planType === 'bank_mortgage' || modalSummary.planType === 'gov_scheme'
+          ? modalSummary.downPaymentRemainingUsd > 0
+            ? modalSummary.downPaymentRemainingUsd
+            : modalSummary.remainingBalanceUsd
+          : modalSummary.remainingBalanceUsd;
+
+        const stepLabel = selectedStage
+          ? `Stage ${selectedStage.stageNumber}: ${selectedStage.title.replace(/^\d+\.\s*/, '')}`
+          : modalSummary.planType === 'bank_mortgage' || modalSummary.planType === 'gov_scheme'
+          ? modalSummary.downPaymentRemainingUsd > 0
+            ? 'Required Down Payment / Equity Step'
+            : 'Remaining Contract Balance'
+          : modalSummary.planType === 'full'
+          ? 'Full Turnkey Settlement'
+          : 'General Account Prepayment';
+
+        const stepProgressPct =
+          targetTotalUsd > 0
+            ? Math.min(100, Math.round((targetPaidUsd / targetTotalUsd) * 100))
+            : 100;
+
+        const stepRemainingDisplay =
+          activeCurr === 'USD'
+            ? Math.round(targetDueUsd * 100) / 100
+            : Math.round(targetDueUsd * activeRate * 100) / 100;
+
+        const isFinalSmallRemainder =
+          stepRemainingDisplay > 0 && stepRemainingDisplay <= minDisplay + 0.01;
+        const effectiveMinDisplay = isFinalSmallRemainder ? stepRemainingDisplay : minDisplay;
+
+        const formatDisplayAmount = (val: number) => {
+          const rounded = Math.round(val * 100) / 100;
+          return Number.isInteger(rounded)
+            ? String(rounded)
+            : rounded.toFixed(2).replace(/\.?0+$/, '');
+        };
+
+        const formatInputVal = (usd: number) => {
+          const val =
+            activeCurr === 'USD'
+              ? usd
+              : usd * activeRate;
+          return formatDisplayAmount(Math.max(0.01, val));
+        };
+
+        const quickPresets = [
+          ...(!isFinalSmallRemainder
+            ? [
+                {
+                  label:
+                    activeCurr === 'GHS'
+                      ? 'GH₵100 Min'
+                      : `${formatCurrency(minPaymentUsd, config.currency, { ratesMap: config.exchangeRates })} Min`,
+                  displayVal: minDisplay,
+                },
+              ]
+            : []),
+          ...[
+            { label: '25% of Step', usd: targetDueUsd * 0.25 },
+            { label: '50% of Step', usd: targetDueUsd * 0.5 },
+          ]
+            .map((p) => ({
+              label: p.label,
+              displayVal:
+                activeCurr === 'USD'
+                  ? Math.round(p.usd * 100) / 100
+                  : Math.round(p.usd * activeRate * 100) / 100,
+            }))
+            .filter(
+              (p) =>
+                p.displayVal >= minDisplay &&
+                p.displayVal < stepRemainingDisplay - 1
+            ),
+          {
+            label: isFinalSmallRemainder ? 'Pay Final Step Balance' : 'Finish Step (100%)',
+            displayVal: stepRemainingDisplay,
+          },
+          ...(modalSummary.remainingBalanceUsd > targetDueUsd + 0.05
+            ? [
+                {
+                  label: 'Total Contract Balance',
+                  displayVal:
+                    activeCurr === 'USD'
+                      ? Math.round(modalSummary.remainingBalanceUsd * 100) / 100
+                      : Math.round(modalSummary.remainingBalanceUsd * activeRate * 100) / 100,
+                },
+              ]
+            : []),
+        ];
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-orange-50/80 via-white to-white">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-800 border border-gray-200">
+                      {paymentModalOrder.id}
+                    </span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-700 bg-orange-100 px-2 py-0.5 rounded-full">
+                      {modalSummary.planType === 'full'
+                        ? 'Full Turnkey'
+                        : modalSummary.planType === 'bank_mortgage'
+                        ? 'Bank Mortgage'
+                        : modalSummary.planType === 'gov_scheme'
+                        ? 'NHF Housing Scheme'
+                        : 'Milestone Plan'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-black text-gray-950 mt-1">
+                    Make Payment or Additional Deposit
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaymentModalOrder(null)}
+                  className="p-1.5 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                  aria-label="Close payment modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitOrderPayment} className="p-6 space-y-4">
+                {/* Balance Snapshot */}
+                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 text-xs">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400">Total</div>
+                    <div className="font-mono font-black text-gray-900 mt-0.5">
+                      {formatCurrency(modalSummary.contractTotalUsd, config.currency, {
+                        ratesMap: config.exchangeRates,
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400">Paid</div>
+                    <div className="font-mono font-black text-emerald-700 mt-0.5">
+                      {formatCurrency(modalSummary.totalPaidUsd, config.currency, {
+                        ratesMap: config.exchangeRates,
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400">Balance</div>
+                    <div className="font-mono font-black text-orange-600 mt-0.5">
+                      {formatCurrency(modalSummary.remainingBalanceUsd, config.currency, {
+                        ratesMap: config.exchangeRates,
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Milestone Stage Picker if on Milestone Plan */}
+                {modalSummary.planType === 'milestone' && modalSummary.milestones.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Apply Payment Toward Stage
+                    </label>
+                    <select
+                      value={paymentTargetMilestoneId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setPaymentTargetMilestoneId(nextId);
+                        setPaymentError(null);
+                        const stage = modalSummary.milestones.find((m) => m.id === nextId);
+                        if (stage && stage.remainingAmount > 0) {
+                          setPaymentAmountInput(formatInputVal(stage.remainingAmount));
+                        } else {
+                          setPaymentAmountInput(formatInputVal(modalSummary.remainingBalanceUsd));
+                        }
+                      }}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    >
+                      {modalSummary.milestones.map((m) => (
+                        <option key={m.id} value={m.id} disabled={m.status === 'paid'}>
+                          Stage {m.stageNumber}: {m.title.replace(/^\d+\.\s*/, '')} —{' '}
+                          {m.status === 'paid'
+                            ? 'Paid in Full'
+                            : `${formatCurrency(m.remainingAmount, config.currency, {
+                                ratesMap: config.exchangeRates,
+                              })} due`}
+                        </option>
+                      ))}
+                      <option value="">General Account Deposit / Prepayment</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* Active Step Progress Snapshot */}
+                <div className="p-3 rounded-2xl bg-orange-50/70 border border-orange-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-gray-900 truncate">{stepLabel}</span>
+                    <span className="font-mono text-[11px] font-bold text-orange-700 shrink-0">
+                      {stepProgressPct}% paid
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-orange-100 overflow-hidden">
+                    <div
+                      className="h-full bg-orange-500 rounded-full transition-all duration-300"
+                      style={{ width: `${stepProgressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-gray-600">
+                    <span>
+                      Paid:{' '}
+                      <strong className="font-mono text-emerald-700">
+                        {formatCurrency(targetPaidUsd, config.currency, {
+                          ratesMap: config.exchangeRates,
+                        })}
+                      </strong>
+                    </span>
+                    <span>
+                      Remaining on step:{' '}
+                      <strong className="font-mono text-orange-700">
+                        {formatCurrency(targetDueUsd, config.currency, {
+                          ratesMap: config.exchangeRates,
+                        })}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Amount Input + Quick Preset Buttons */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-gray-700">
+                      Payment / Deposit Amount ({activeCurr})
+                    </label>
+                    <span className="text-[10px] text-gray-500 font-mono">
+                      Min:{' '}
+                      {isFinalSmallRemainder
+                        ? formatCurrency(targetDueUsd, config.currency, {
+                            ratesMap: config.exchangeRates,
+                          })
+                        : activeCurr === 'GHS'
+                        ? 'GH₵100'
+                        : `GH₵100 (${formatCurrency(minPaymentUsd, config.currency, {
+                            ratesMap: config.exchangeRates,
+                          })})`}{' '}
+                      · Max:{' '}
+                      {formatCurrency(modalSummary.remainingBalanceUsd, config.currency, {
+                        ratesMap: config.exchangeRates,
+                      })}
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-gray-500">
+                      {currSymbol}
+                    </span>
+                    <input
+                      type="number"
+                      step="any"
+                      min={effectiveMinDisplay}
+                      required
+                      value={paymentAmountInput}
+                      onChange={(e) => {
+                        setPaymentAmountInput(e.target.value);
+                        if (paymentError) setPaymentError(null);
+                      }}
+                      className="w-full pl-11 pr-4 py-2.5 text-sm font-mono font-bold rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-gray-500 mt-1.5">
+                    {isFinalSmallRemainder
+                      ? `Less than GH₵100 remains on this step — pay ${formatCurrency(targetDueUsd, config.currency, { ratesMap: config.exchangeRates })} to finish this step.`
+                      : activeCurr === 'GHS'
+                      ? 'Pay any amount from GH₵100 upward until you finish paying for this step.'
+                      : `Pay any amount from GH₵100 (${formatCurrency(minPaymentUsd, config.currency, { ratesMap: config.exchangeRates })}) upward until you finish paying for this step.`}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {quickPresets.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setPaymentAmountInput(formatDisplayAmount(preset.displayVal));
+                          if (paymentError) setPaymentError(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-orange-100 text-gray-700 hover:text-orange-900 text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Payment Channel */}
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Payment Method / Channel
+                  </label>
+                  <select
+                    value={paymentChannel}
+                    onChange={(e) => setPaymentChannel(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                  >
+                    {acceptedPaymentChannels.map((ch) => (
+                      <option key={ch.id} value={ch.label}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Receipt Reference & Optional Note */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Transaction Reference
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      placeholder="10A-123456"
+                      className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentNote}
+                      onChange={(e) => setPaymentNote(e.target.value)}
+                      placeholder="e.g. Second installment transfer"
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    />
+                  </div>
+                </div>
+
+                {paymentError && (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                    <span>{paymentError}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentModalOrder(null)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-xs font-bold text-gray-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Confirm Payment</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

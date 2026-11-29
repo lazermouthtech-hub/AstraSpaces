@@ -13,6 +13,7 @@ import {
   Building,
   LogOut,
   FolderHeart,
+  AlertTriangle,
 } from 'lucide-react';
 import { CustomizationState, HomeModelId } from '../types';
 import { BASE_MODELS } from '../data/models';
@@ -59,8 +60,22 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
   const [isSuccess, setIsSuccess] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [savedUserName, setSavedUserName] = useState('');
+  const [showCancelWarning, setShowCancelWarning] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleCloseModal = () => {
+    setShowCancelWarning(false);
+    onClose();
+  };
+
+  const handleCancelClick = () => {
+    if (!currentUser && !isSuccess) {
+      setShowCancelWarning(true);
+      return;
+    }
+    handleCloseModal();
+  };
 
   const currentModel =
     config.models?.find((m: any) => m.id === state.modelId) ||
@@ -76,8 +91,9 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
   };
 
   const triggerSuccessAnimation = (name: string, customMsg?: string) => {
+    setShowCancelWarning(false);
     setSavedUserName(name);
-    setSuccessMessage(customMsg || `Your custom build has been synced and saved to your Firebase account.`);
+    setSuccessMessage(customMsg || `Your custom build has been synced and saved to our Cloud service.`);
     setIsSuccess(true);
     confetti({
       particleCount: 75,
@@ -87,12 +103,12 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
     });
 
     setTimeout(() => {
-      onClose();
+      handleCloseModal();
       setIsSuccess(false);
     }, 1800);
   };
 
-  // 1. Google Sign-In with Firebase
+  // 1. Google Sign-In with Cloud service
   const handleGoogleSignIn = async () => {
     setError(null);
     setIsGoogleSubmitting(true);
@@ -111,7 +127,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
     }
   };
 
-  // 2. Email & Password Registration via Firebase
+  // 2. Email & Password Registration via Cloud service
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -153,7 +169,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
     triggerSuccessAnimation(res.user.fullName);
   };
 
-  // 3. Email & Password Login via Firebase
+  // 3. Email & Password Login via Cloud service
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -204,9 +220,11 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
         {/* Top Header Bar */}
         <div className="bg-linear-to-r from-stone-900 via-gray-900 to-stone-900 text-white p-5 sm:p-6 relative">
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleCancelClick}
             className="absolute top-4 right-4 p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 transition-colors cursor-pointer"
-            title="Close dialog"
+            title="Cancel"
+            aria-label="Cancel"
           >
             <X className="w-5 h-5" />
           </button>
@@ -214,7 +232,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
           <div className="flex items-center gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-orange-600/90 text-white border border-orange-400/40 shadow-xs">
               <Clock className="w-3 h-3 animate-pulse" />
-              <span>Firebase Auth & Project Auto-Save</span>
+              <span>Cloud Service & Project Auto-Save</span>
             </span>
           </div>
 
@@ -225,12 +243,60 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
               </h2>
               <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-md">
                 {currentUser
-                  ? `Signed in as ${currentUser.fullName}. Your custom home designs are backed up to Firebase.`
-                  : "You've been designing for 4 minutes! Register or sign in via Firebase to save your floor plan, finishes, and live pricing breakdown."}
+                  ? `Signed in as ${currentUser.fullName}. Your custom home designs are backed up to our Cloud service.`
+                  : "You've been designing for 4 minutes! Register or sign in via our Cloud service to save your floor plan, finishes, and live pricing breakdown."}
               </p>
             </div>
           </div>
         </div>
+
+        {/* Cancel Warning Banner when user tries to cancel without logging in or signing up */}
+        {showCancelWarning && !currentUser && !isSuccess && (
+          <div className="mx-5 sm:mx-6 mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-3 animate-in fade-in duration-150">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="text-xs sm:text-sm font-black text-amber-950">
+                  Project Cancellation Warning
+                </div>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  Your project will be cancelled unless you log in or sign up to save it to our Cloud service.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCloseModal}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-amber-900 hover:bg-amber-200/60 transition-colors cursor-pointer"
+              >
+                Cancel Project Anyway
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('login');
+                  setError(null);
+                  setShowCancelWarning(false);
+                }}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-amber-300 text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer"
+              >
+                Log In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('register');
+                  setError(null);
+                  setShowCancelWarning(false);
+                }}
+                className="px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-orange-600 hover:bg-orange-700 text-white transition-colors cursor-pointer"
+              >
+                Sign Up to Save
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Success State Overlay */}
         {isSuccess ? (
@@ -291,11 +357,11 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
                 className="w-full py-2.5 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <FolderHeart className="w-4 h-4" />
-                <span>{isSubmitting ? 'Saving to Firebase...' : 'Save Current Home Design'}</span>
+                <span>{isSubmitting ? 'Saving to Cloud service...' : 'Save Current Home Design'}</span>
               </button>
             </div>
 
-            {/* Saved Projects in Firebase */}
+            {/* Saved Projects in Cloud service */}
             {currentUser.savedProjects && currentUser.savedProjects.length > 0 && (
               <div>
                 <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
@@ -367,7 +433,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
               </div>
             </div>
 
-            {/* Google Firebase One-Click Authentication Button */}
+            {/* Google Cloud One-Click Authentication Button */}
             <div>
               <button
                 type="button"
@@ -526,7 +592,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
                     className="w-4 h-4 rounded text-orange-600 focus:ring-orange-500 border-gray-300 cursor-pointer"
                   />
                   <span className="text-xs text-gray-600 select-none">
-                    Save current design to Firebase & enable instant project retrieval
+                    Save current design to our Cloud service &amp; enable instant project retrieval
                   </span>
                 </label>
 
@@ -536,7 +602,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
                   className="w-full py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50"
                 >
                   {isSubmitting ? (
-                    <span>Registering with Firebase...</span>
+                    <span>Registering with Cloud service...</span>
                   ) : (
                     <>
                       <span>Register & Continue Project</span>
@@ -608,7 +674,7 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
                   className="w-full py-3 px-4 rounded-xl bg-gray-900 hover:bg-black text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50"
                 >
                   {isSubmitting ? (
-                    <span>Authenticating with Firebase...</span>
+                    <span>Authenticating with Cloud service...</span>
                   ) : (
                     <>
                       <span>Sign In & Continue Project</span>
@@ -623,11 +689,11 @@ export const ConfiguratorAuthModal: React.FC<ConfiguratorAuthModalProps> = ({
             <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
               <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Secured by Firebase</span>
+                <span>Secured by our Cloud service</span>
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCloseModal}
                 className="text-[11px] font-semibold text-gray-400 hover:text-gray-700 underline underline-offset-2 cursor-pointer"
               >
                 Remind me in 2 minutes

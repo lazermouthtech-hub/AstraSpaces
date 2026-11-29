@@ -44,92 +44,25 @@ import { addOrder } from '../utils/orderManager';
 import { getCurrentUser } from '../utils/authManager';
 import {
   COUNTRIES,
-  CountryOption,
+  COUNTRY_REGION_ORDER,
+  formatCountryAddress,
   getCountryByCode,
   getSubdivisions,
   getDistricts,
 } from '../data/regions';
+import {
+  DEFAULT_PAYMENT_PLANS_CONFIG,
+  buildMilestoneSchedule,
+  computeFullPaymentPricing,
+  computeMonthlyMortgagePayment,
+  getOrderedEnabledPlans,
+  mergePaymentPlansConfig,
+  resolveSafePaymentOption,
+} from '../utils/paymentPlans';
 
-export const PARTNER_BANKS = [
-  {
-    id: 'Republic Bank Ghana',
-    name: 'Republic Bank Ghana',
-    tagline: 'Leading Mortgage Specialist',
-    description: 'Home purchase & completion financing with up to 20-year terms.',
-    maxTenure: 20,
-    minDownPayment: 15,
-  },
-  {
-    id: 'Stanbic Bank Ghana',
-    name: 'Stanbic Bank Ghana',
-    tagline: 'Home Loans & Diaspora Mortgages',
-    description: 'Competitive cedi and USD mortgage facilities for local and diaspora buyers.',
-    maxTenure: 20,
-    minDownPayment: 20,
-  },
-  {
-    id: 'Ecobank Ghana',
-    name: 'Ecobank Ghana',
-    tagline: 'Pan-African Modular Housing Facility',
-    description: 'Fast-tracked pre-qualification and structured milestone disbursements.',
-    maxTenure: 15,
-    minDownPayment: 20,
-  },
-  {
-    id: 'Absa Bank Ghana',
-    name: 'Absa Bank Ghana',
-    tagline: 'Affordable Home Financing Solutions',
-    description: 'Structured residential financing with vetted builder partners.',
-    maxTenure: 20,
-    minDownPayment: 20,
-  },
-  {
-    id: 'GCB Bank PLC',
-    name: 'GCB Bank PLC',
-    tagline: 'Public & Private Payroll Schemes',
-    description: 'Nationwide institutional backing with direct payroll deductions.',
-    maxTenure: 15,
-    minDownPayment: 20,
-  },
-  {
-    id: 'Diaspora Mortgage Desk',
-    name: 'Diaspora Mortgage Desk',
-    tagline: 'Foreign Remittance & Global Citizens',
-    description: 'For Ghanaians in US, UK, Canada & Europe utilizing overseas income proof.',
-    maxTenure: 20,
-    minDownPayment: 20,
-  },
-];
+export const PARTNER_BANKS = DEFAULT_PAYMENT_PLANS_CONFIG.bankMortgage.partnerBanks;
 
-export const GOV_HOUSING_SCHEMES = [
-  {
-    id: 'nhf_civil_servant',
-    title: 'Public Sector & Civil Servant NHF Facility',
-    sponsor: 'National Housing and Mortgage Fund (NHF)',
-    rateLabel: '11.5% Concessional Rate',
-    description: 'Subsidized mortgage program for teachers, health personnel, civil service, police & military officers.',
-    badge: '11.5% Subsidized',
-    eligibility: 'Civil servants, public sector employees, SSNIT active contributors',
-  },
-  {
-    id: 'nhf_general_affordable',
-    title: 'National Homeownership Fund (Affordable Housing Pilot)',
-    sponsor: 'Ministry of Works & Housing / NHF',
-    rateLabel: 'Concessional Single-Digit Window',
-    description: 'National program enabling affordable prefabricated home acquisition with public interest subsidies.',
-    badge: 'National Program',
-    eligibility: 'Formal & informal sector workers with verified income & SSNIT',
-  },
-  {
-    id: 'nhf_diaspora_reit',
-    title: 'Diaspora Returnee & Homeownership Window',
-    sponsor: 'Diaspora Engagement / Housing Scheme',
-    rateLabel: 'Concessional Diaspora Facility',
-    description: 'Special channel for overseas Ghanaians investing in modular homes with escrow protections.',
-    badge: 'Diaspora Window',
-    eligibility: 'Ghanaians abroad with verified remittances and valid Ghana Card',
-  },
-];
+export const GOV_HOUSING_SCHEMES = DEFAULT_PAYMENT_PLANS_CONFIG.govScheme.schemes;
 
 interface ReserveModalProps {
   state: CustomizationState;
@@ -152,15 +85,15 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
   setIncludeFreight: externalSetIncludeFreight,
   includeSitePrep: externalIncludeSitePrep,
   setIncludeSitePrep: externalSetIncludeSitePrep,
-  initialPaymentOption = 'milestone',
+  initialPaymentOption = 'milestone' as PaymentOptionType,
 }) => {
   const navigate = useNavigate();
   const { config } = useAppConfig();
+  const paymentPlansCfg = mergePaymentPlansConfig(config.paymentPlans);
   const currentUser = getCurrentUser();
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [createdOrderId, setCreatedOrderId] = useState<string>('BX-2026-9841');
   const [copiedOrderId, setCopiedOrderId] = useState(false);
-  const [paymentOption, setPaymentOption] = useState<PaymentOptionType>(initialPaymentOption || 'milestone');
 
   const handleCopyOrderId = () => {
     if (createdOrderId) {
@@ -201,56 +134,26 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
   const activeClearingCost = includeSitePrep ? clearingTransportAmount : 0;
   const activeInstallationCost = includeSitePrep ? installationAmount : 0;
   const activeSitePrepCost = activeClearingCost + activeInstallationCost;
-  const checkoutTotal = totalPrice + taxAmount + activeFreightCost + activeSitePrepCost;
+  const grossCheckoutTotal = totalPrice + taxAmount + activeFreightCost + activeSitePrepCost;
 
-  // The 4 Milestone Tranches (Stage-by-stage transparent triggers)
-  const generatedMilestones: PaymentMilestoneItem[] = [
-    {
-      id: 'milestone-1-house',
-      stageNumber: 1,
-      stageKey: 'house_manufacturing',
-      title: '1. House Manufacturing & Interior Modules',
-      timing: 'Due Separately Upfront to Start Manufacturing',
-      triggerEvent: 'Pay separately for the house to initiate factory fabrication',
-      amount: totalPrice,
-      description: 'Factory fabrication of steel frame, insulated sandwich panels, Low-E glass, interior bathroom/kitchen pods, and architectural finishes.',
-      isHouseSeparate: true,
-      status: 'due_now',
-    },
-    {
-      id: 'milestone-2-freight',
-      stageNumber: 2,
-      stageKey: 'international_freight',
-      title: '2. International Ocean Freight Container',
-      timing: 'Due After Factory Finishes Manufacturing',
-      triggerEvent: 'Pay after the factory has finished manufacturing the house',
-      amount: activeFreightCost,
-      description: 'Ocean freight shipping in sealed 40HQ container from the international factory port to arrival seaport.',
-      status: 'upcoming',
-    },
-    {
-      id: 'milestone-3-clearing-transport',
-      stageNumber: 3,
-      stageKey: 'clearing_transport',
-      title: '3. Port Clearing & Local Site Transportation',
-      timing: 'Due When Shipping Container Arrives at Port',
-      triggerEvent: 'Pay when your container arrives for customs clearance and transportation of the house to your site locally',
-      amount: activeClearingCost,
-      description: 'Port customs clearance, terminal cargo handling, duty documentation, and heavy-duty flatbed transport of the container to your site locally.',
-      status: 'upcoming',
-    },
-    {
-      id: 'milestone-4-installation',
-      stageNumber: 4,
-      stageKey: 'installation',
-      title: '4. On-Site Installation & Foundation Hookup',
-      timing: 'Due Upon Container Arrival on Site for Installation',
-      triggerEvent: 'Pay upon container arrival on site for certified positioning, expansion, and installation',
-      amount: activeInstallationCost,
-      description: 'Certified rigging crew, crane placement, mechanical unfolding/expansion of living wings, foundation tie-downs, and utility connections.',
-      status: 'upcoming',
-    },
-  ];
+  const enabledPlanMethods = getOrderedEnabledPlans(paymentPlansCfg, grossCheckoutTotal);
+  const [rawPaymentOption, setPaymentOption] = useState<PaymentOptionType>(() =>
+    resolveSafePaymentOption(paymentPlansCfg, initialPaymentOption, grossCheckoutTotal)
+  );
+  const paymentOption = resolveSafePaymentOption(paymentPlansCfg, rawPaymentOption, grossCheckoutTotal);
+
+  const fullPaymentPricing = computeFullPaymentPricing(paymentPlansCfg, grossCheckoutTotal);
+  const checkoutTotal =
+    paymentOption === 'full' ? fullPaymentPricing.finalTotalUsd : grossCheckoutTotal;
+
+  // Dynamic Milestone Tranches from Admin Payment Plans Config
+  const generatedMilestones: PaymentMilestoneItem[] = buildMilestoneSchedule(paymentPlansCfg, {
+    houseTotalUsd: totalPrice,
+    freightUsd: activeFreightCost,
+    clearingUsd: activeClearingCost,
+    installationUsd: activeInstallationCost,
+    turnkeyTotalUsd: grossCheckoutTotal,
+  });
 
   // Dynamic Country, State/Region, and District Hierarchy
   const defaultCountryCode = config.currency === 'GHS' ? 'GH' : 'US';
@@ -261,6 +164,7 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
   const [selectedSubdivisionId, setSelectedSubdivisionId] = useState<string>(
     availableSubdivisions[0]?.id || ''
   );
+  const [customSubdivision, setCustomSubdivision] = useState<string>('');
 
   const availableDistricts = getDistricts(selectedCountryCode, selectedSubdivisionId);
   const [selectedDistrict, setSelectedDistrict] = useState<string>(
@@ -273,70 +177,91 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
     email: currentUser?.email || '',
     phone: currentUser?.phone || '',
     streetAddress: '',
+    secondaryLine: '',
     zipCode: '',
     landStatus: 'own-land',
     notes: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Bank & Government Scheme exploration state
-  const [mortgageBank, setMortgageBank] = useState<string>('Republic Bank Ghana');
-  const [mortgageTenure, setMortgageTenure] = useState<number>(15);
-  const [mortgageDownPaymentPct, setMortgageDownPaymentPct] = useState<number>(20);
-  const [requestBankPreApproval, setRequestBankPreApproval] = useState<boolean>(true);
-  const [employmentType, setEmploymentType] = useState<string>('salaried');
+  // Active Partner Banks & Employment Profiles from Admin Config
+  const activePartnerBanks = paymentPlansCfg.bankMortgage.partnerBanks.filter((b) => b.enabled);
+  const activeEmploymentProfiles = paymentPlansCfg.bankMortgage.employmentProfiles.filter(
+    (emp) => emp.enabled
+  );
+  const activeGovSchemes = paymentPlansCfg.govScheme.schemes.filter((s) => s.enabled);
 
-  const [govSchemeCategory, setGovSchemeCategory] = useState<string>('nhf_civil_servant');
-  const [requestGovSubsidyScreening, setRequestGovSubsidyScreening] = useState<boolean>(true);
+  // Bank & Government Scheme exploration state
+  const [mortgageBank, setMortgageBank] = useState<string>(
+    () => activePartnerBanks[0]?.name || 'Republic Bank Ghana'
+  );
+  const selectedBankCfg =
+    activePartnerBanks.find((b) => b.name === mortgageBank || b.id === mortgageBank) ||
+    activePartnerBanks[0];
+
+  const [mortgageTenure, setMortgageTenure] = useState<number>(
+    () => paymentPlansCfg.bankMortgage.defaultTenureYears || 15
+  );
+  const [mortgageDownPaymentPct, setMortgageDownPaymentPct] = useState<number>(
+    () => paymentPlansCfg.bankMortgage.defaultDownPaymentPct || 20
+  );
+  const [requestBankPreApproval, setRequestBankPreApproval] = useState<boolean>(
+    () => paymentPlansCfg.bankMortgage.defaultPreApprovalChecked
+  );
+  const [employmentType, setEmploymentType] = useState<string>(
+    () => activeEmploymentProfiles[0]?.id || 'salaried'
+  );
+
+  const [govSchemeCategory, setGovSchemeCategory] = useState<string>(
+    () => activeGovSchemes[0]?.id || 'nhf_civil_servant'
+  );
+  const selectedGovScheme =
+    activeGovSchemes.find((s) => s.id === govSchemeCategory) || activeGovSchemes[0];
+  const [requestGovSubsidyScreening, setRequestGovSubsidyScreening] = useState<boolean>(
+    () => paymentPlansCfg.govScheme.defaultSubsidyScreeningChecked
+  );
   const [applicantIdOrSsnit, setApplicantIdOrSsnit] = useState<string>('');
 
-  // Interest rates calibrated to market & currency
-  const isGHS = config.currency === 'GHS';
-  const commercialAnnualRate = isGHS ? 0.195 : 0.095; // 19.5% GHS / 9.5% USD
-  const govSchemeAnnualRate = isGHS ? 0.115 : 0.065; // 11.5% GHS (NHF subsidized) / 6.5% USD
+  // Interest rates calibrated to admin payment plan configuration & currency
+  const isGHS = normalizeCurrency(config.currency) === 'GHS';
+  const commercialRatePct = isGHS
+    ? selectedBankCfg?.ghsAnnualRate ?? paymentPlansCfg.bankMortgage.defaultGhsAnnualRate
+    : selectedBankCfg?.usdAnnualRate ?? paymentPlansCfg.bankMortgage.defaultUsdAnnualRate;
+  const govSchemeRatePct = isGHS
+    ? selectedGovScheme?.ghsAnnualRate ?? paymentPlansCfg.govScheme.defaultGhsAnnualRate
+    : selectedGovScheme?.usdAnnualRate ?? paymentPlansCfg.govScheme.defaultUsdAnnualRate;
 
   // Commercial Mortgage calculations
-  const bankDownPaymentAmount = Math.round(checkoutTotal * (mortgageDownPaymentPct / 100));
-  const bankFinancedPrincipal = Math.max(0, checkoutTotal - bankDownPaymentAmount);
-  const bankMonthlyRate = commercialAnnualRate / 12;
-  const bankTotalMonths = mortgageTenure * 12;
-  const bankEstimatedMonthly =
-    bankFinancedPrincipal > 0
-      ? Math.round(
-          (bankFinancedPrincipal *
-            bankMonthlyRate *
-            Math.pow(1 + bankMonthlyRate, bankTotalMonths)) /
-            (Math.pow(1 + bankMonthlyRate, bankTotalMonths) - 1)
-        )
-      : 0;
+  const bankDownPaymentAmount = Math.round(grossCheckoutTotal * (mortgageDownPaymentPct / 100));
+  const bankFinancedPrincipal = Math.max(0, grossCheckoutTotal - bankDownPaymentAmount);
+  const bankEstimatedMonthly = computeMonthlyMortgagePayment(
+    bankFinancedPrincipal,
+    commercialRatePct,
+    mortgageTenure
+  );
 
-  // Government Housing Scheme calculations (Concessional 15% down payment default)
-  const govDownPaymentPct = 15;
-  const govDownPaymentAmount = Math.round(checkoutTotal * (govDownPaymentPct / 100));
-  const govFinancedPrincipal = Math.max(0, checkoutTotal - govDownPaymentAmount);
-  const govMonthlyRate = govSchemeAnnualRate / 12;
-  const govTotalMonths = 20 * 12; // 20 years concessional tenure
-  const govEstimatedMonthly =
-    govFinancedPrincipal > 0
-      ? Math.round(
-          (govFinancedPrincipal *
-            govMonthlyRate *
-            Math.pow(1 + govMonthlyRate, govTotalMonths)) /
-            (Math.pow(1 + govMonthlyRate, govTotalMonths) - 1)
-        )
-      : 0;
+  // Government Housing Scheme calculations
+  const govDownPaymentPct =
+    selectedGovScheme?.downPaymentPct ?? paymentPlansCfg.govScheme.defaultDownPaymentPct;
+  const govTenureYears =
+    selectedGovScheme?.tenureYears ?? paymentPlansCfg.govScheme.defaultTenureYears;
+  const govDownPaymentAmount = Math.round(grossCheckoutTotal * (govDownPaymentPct / 100));
+  const govFinancedPrincipal = Math.max(0, grossCheckoutTotal - govDownPaymentAmount);
+  const govEstimatedMonthly = computeMonthlyMortgagePayment(
+    govFinancedPrincipal,
+    govSchemeRatePct,
+    govTenureYears
+  );
 
-  // Comparison savings: Commercial monthly over 20 years vs Government Scheme subsidized monthly
-  const standardCommercialMonthlyAt20Yrs =
-    govFinancedPrincipal > 0
-      ? Math.round(
-          (govFinancedPrincipal *
-            (commercialAnnualRate / 12) *
-            Math.pow(1 + commercialAnnualRate / 12, 240)) /
-            (Math.pow(1 + commercialAnnualRate / 12, 240) - 1)
-        )
-      : 0;
-  const monthlySubsidySavings = Math.max(0, standardCommercialMonthlyAt20Yrs - govEstimatedMonthly);
+  // Comparison savings: Commercial monthly at gov term vs Government Scheme subsidized monthly
+  const standardCommercialMonthlyAtGovTerm = computeMonthlyMortgagePayment(
+    govFinancedPrincipal,
+    isGHS
+      ? paymentPlansCfg.bankMortgage.defaultGhsAnnualRate
+      : paymentPlansCfg.bankMortgage.defaultUsdAnnualRate,
+    govTenureYears
+  );
+  const monthlySubsidySavings = Math.max(0, standardCommercialMonthlyAtGovTerm - govEstimatedMonthly);
 
   type ReservationStepNumber = 1 | 2 | 3 | 4;
   const [formStep, setFormStep] = useState<ReservationStepNumber>(1);
@@ -367,8 +292,40 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
     }
 
     if (formStep === 2 && targetStep > 2) {
-      if (!formData.zipCode.trim()) {
+      const isCustomSub = selectedSubdivisionId === '__CUSTOM__';
+      const isCustomDist =
+        isCustomSub ||
+        selectedDistrict === '__CUSTOM__' ||
+        selectedDistrict.includes('Other') ||
+        selectedDistrict.includes('Custom');
+
+      if (isCustomSub && !customSubdivision.trim()) {
+        setStepError(`Please specify your ${selectedCountry.subdivisionLabel}.`);
+        return false;
+      }
+      if (isCustomDist && !customDistrict.trim()) {
+        setStepError(`Please specify your ${selectedCountry.districtLabel}.`);
+        return false;
+      }
+      if (selectedCountry.postalRequired && !formData.zipCode.trim()) {
         setStepError(`Please provide your ${selectedCountry.postalLabel || 'postal or GPS code'}.`);
+        return false;
+      }
+      if ((selectedCountry.streetRequired || !selectedCountry.postalRequired) && !formData.streetAddress.trim()) {
+        setStepError(`Please enter your ${selectedCountry.streetLabel} for ${selectedCountry.name} freight routing.`);
+        return false;
+      }
+    }
+
+    if (formStep === 3 && targetStep > 3) {
+      if (
+        paymentOption === 'gov_scheme' &&
+        paymentPlansCfg.govScheme.applicantIdRequired &&
+        !applicantIdOrSsnit.trim()
+      ) {
+        setStepError(
+          `Please provide your ${paymentPlansCfg.govScheme.applicantIdLabel} for scheme screening.`
+        );
         return false;
       }
     }
@@ -405,23 +362,36 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
     }
   }, [config.currency]);
 
-  // When country code changes, update subdivision and district
+  // When country code changes, update subdivision and district and clear country-specific postal/secondary fields
   const handleCountryChange = (countryCode: string) => {
     setSelectedCountryCode(countryCode);
     const newSubs = getSubdivisions(countryCode);
     const firstSub = newSubs[0];
-    const subId = firstSub?.id || '';
+    const subId = firstSub?.id || '__CUSTOM__';
     setSelectedSubdivisionId(subId);
+    setCustomSubdivision('');
     const newDistricts = getDistricts(countryCode, subId);
-    setSelectedDistrict(newDistricts[0] || '');
+    setSelectedDistrict(newDistricts[0] || '__CUSTOM__');
     setCustomDistrict('');
+    setFormData((prev) => ({
+      ...prev,
+      secondaryLine: '',
+      zipCode: '',
+    }));
+    setStepError(null);
   };
 
   // When subdivision changes, update districts
   const handleSubdivisionChange = (subdivisionId: string) => {
     setSelectedSubdivisionId(subdivisionId);
+    if (subdivisionId === '__CUSTOM__') {
+      setSelectedDistrict('__CUSTOM__');
+      setCustomDistrict('');
+      return;
+    }
+    setCustomSubdivision('');
     const newDistricts = getDistricts(selectedCountryCode, subdivisionId);
-    setSelectedDistrict(newDistricts[0] || '');
+    setSelectedDistrict(newDistricts[0] || '__CUSTOM__');
     setCustomDistrict('');
   };
 
@@ -431,24 +401,31 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
   const currentModel =
     BASE_MODELS.find((m) => m.id === state.modelId) || BASE_MODELS[0];
 
+  const isCustomSubdivision = selectedSubdivisionId === '__CUSTOM__';
   const currentSubdivision = availableSubdivisions.find(
     (s) => s.id === selectedSubdivisionId
   );
-  const subdivisionName = currentSubdivision?.name || selectedSubdivisionId;
+  const subdivisionName = isCustomSubdivision
+    ? customSubdivision.trim() || `Custom ${selectedCountry.subdivisionLabel}`
+    : currentSubdivision?.name || selectedSubdivisionId;
 
-  const resolvedDistrict =
-    selectedDistrict.includes('Other') || selectedDistrict.includes('Custom')
-      ? customDistrict.trim() || selectedDistrict
-      : selectedDistrict;
+  const isCustomDistrictActive =
+    isCustomSubdivision ||
+    selectedDistrict === '__CUSTOM__' ||
+    selectedDistrict.includes('Other') ||
+    selectedDistrict.includes('Custom');
 
-  const fullDeliveryAddress = [
-    formData.streetAddress.trim(),
-    resolvedDistrict,
-    subdivisionName,
-    selectedCountry.name,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const resolvedDistrict = isCustomDistrictActive
+    ? customDistrict.trim() || (selectedDistrict === '__CUSTOM__' ? `Custom ${selectedCountry.districtLabel}` : selectedDistrict)
+    : selectedDistrict;
+
+  const fullDeliveryAddress = formatCountryAddress(selectedCountry, {
+    street: formData.streetAddress,
+    secondaryLine: formData.secondaryLine,
+    district: resolvedDistrict,
+    subdivision: subdivisionName,
+    postalCode: formData.zipCode,
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -481,9 +458,12 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
       paymentOption === 'bank_mortgage' || paymentOption === 'gov_scheme'
         ? {
             fundingType: paymentOption,
-            providerName: paymentOption === 'bank_mortgage' ? mortgageBank : 'National Housing and Mortgage Fund (NHF)',
+            providerName:
+              paymentOption === 'bank_mortgage'
+                ? selectedBankCfg?.name || mortgageBank
+                : selectedGovScheme?.sponsor || 'National Housing and Mortgage Fund (NHF)',
             schemeName: paymentOption === 'gov_scheme' ? govSchemeCategory : undefined,
-            tenureYears: paymentOption === 'bank_mortgage' ? mortgageTenure : 20,
+            tenureYears: paymentOption === 'bank_mortgage' ? mortgageTenure : govTenureYears,
             downPaymentPercent: paymentOption === 'bank_mortgage' ? mortgageDownPaymentPct : govDownPaymentPct,
             downPaymentAmount: paymentOption === 'bank_mortgage' ? bankDownPaymentAmount : govDownPaymentAmount,
             financedAmount: paymentOption === 'bank_mortgage' ? bankFinancedPrincipal : govFinancedPrincipal,
@@ -496,13 +476,16 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
 
     let initialFundingNote = '';
     if (paymentOption === 'milestone') {
-      initialFundingNote = `Payment Plan: Milestone Tranches. Stage 1: House Manufacturing (${formatCurrency(totalPrice, config.currency)} separate upfront), Stage 2: Int'l Freight (${formatCurrency(activeFreightCost, config.currency)} due post-factory), Stage 3: Port Clearing & Transport (${formatCurrency(activeClearingCost, config.currency)} due on container arrival), Stage 4: On-Site Installation (${formatCurrency(activeInstallationCost, config.currency)} due on site arrival).`;
+      const stageNotes = generatedMilestones
+        .map((ms) => `${ms.title} (${formatCurrency(ms.amount, config.currency)})`)
+        .join(', ');
+      initialFundingNote = `Payment Plan: ${paymentPlansCfg.plans.milestone.title}. ${stageNotes}.`;
     } else if (paymentOption === 'full') {
-      initialFundingNote = `Payment Plan: Full Turnkey Payment (${formatCurrency(checkoutTotal, config.currency)} single consolidated invoice).`;
+      initialFundingNote = `Payment Plan: ${paymentPlansCfg.plans.full.title} (${formatCurrency(checkoutTotal, config.currency)} single consolidated invoice${fullPaymentPricing.discountUsd > 0 ? `, includes ${fullPaymentPricing.discountPercent}% settlement discount` : ''}).`;
     } else if (paymentOption === 'bank_mortgage') {
-      initialFundingNote = `Payment Plan: Commercial Bank Mortgage via ${mortgageBank} (${mortgageTenure} Yrs tenure, ${mortgageDownPaymentPct}% down: ${formatCurrency(bankDownPaymentAmount, config.currency)}, Financed Principal: ${formatCurrency(bankFinancedPrincipal, config.currency)}, Est. Installment: ~${formatCurrency(bankEstimatedMonthly, config.currency)}/mo). Pre-qualification dossier requested: ${requestBankPreApproval ? 'Yes' : 'No'}. Profile: ${employmentType}.`;
+      initialFundingNote = `Payment Plan: Commercial Bank Mortgage via ${selectedBankCfg?.name || mortgageBank} (${mortgageTenure} Yrs tenure @ ${commercialRatePct}% p.a., ${mortgageDownPaymentPct}% down: ${formatCurrency(bankDownPaymentAmount, config.currency)}, Financed Principal: ${formatCurrency(bankFinancedPrincipal, config.currency)}, Est. Installment: ~${formatCurrency(bankEstimatedMonthly, config.currency)}/mo). Pre-qualification dossier requested: ${requestBankPreApproval ? 'Yes' : 'No'}. Profile: ${employmentType}.`;
     } else if (paymentOption === 'gov_scheme') {
-      initialFundingNote = `Payment Plan: Government Housing Scheme (NHF Concessional Facility, ~${formatCurrency(govEstimatedMonthly, config.currency)}/mo at subsidized ${isGHS ? '11.5%' : '6.5%'} interest rate, saving ~${formatCurrency(monthlySubsidySavings, config.currency)}/mo). Subsidy screening requested: ${requestGovSubsidyScreening ? 'Yes' : 'No'}.${applicantIdOrSsnit ? ` Applicant ID/SSNIT: ${applicantIdOrSsnit}.` : ''}`;
+      initialFundingNote = `Payment Plan: ${selectedGovScheme?.title || 'Government Housing Scheme'} (~${formatCurrency(govEstimatedMonthly, config.currency)}/mo at subsidized ${govSchemeRatePct}% interest rate, saving ~${formatCurrency(monthlySubsidySavings, config.currency)}/mo). Subsidy screening requested: ${requestGovSubsidyScreening ? 'Yes' : 'No'}.${applicantIdOrSsnit ? ` Applicant ID/SSNIT: ${applicantIdOrSsnit}.` : ''}`;
     }
 
     const newOrder = addOrder({
@@ -812,8 +795,8 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     <label className="block font-bold text-gray-700 mb-1 text-xs">
                       Phone Number <span className="text-orange-600">*</span>
                     </label>
-                    <div className="relative flex items-center">
-                      <span className="absolute left-3 font-mono font-bold text-xs text-gray-500 select-none flex items-center gap-1">
+                    <div className="flex items-center rounded-xl border border-gray-300 focus-within:ring-2 focus-within:ring-orange-500/20 focus-within:border-orange-500 bg-white overflow-hidden transition-all">
+                      <span className="px-3 py-2.5 bg-gray-50 border-r border-gray-200 font-mono font-bold text-xs text-gray-600 select-none flex items-center gap-1 shrink-0">
                         <span>{selectedCountry.flag}</span>
                         <span>{selectedCountry.phonePrefix}</span>
                       </span>
@@ -826,7 +809,7 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                           setFormData({ ...formData, phone: e.target.value });
                           if (stepError) setStepError(null);
                         }}
-                        className="w-full pl-16 pr-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 transition-all font-medium"
+                        className="w-full px-3 py-2.5 text-xs text-gray-900 focus:outline-none font-medium"
                       />
                     </div>
                   </div>
@@ -862,9 +845,9 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                 {/* Country Selection */}
                 <div>
                   <label className="block font-bold text-gray-700 mb-1 text-xs flex items-center justify-between">
-                    <span>Country <span className="text-orange-600">*</span></span>
+                    <span>Country / Territory <span className="text-orange-600">*</span></span>
                     <span className="text-[10px] font-normal text-gray-500">
-                      Auto-calibrates administrative zones
+                      {COUNTRIES.length} Global Destinations · Auto-calibrates address format
                     </span>
                   </label>
                   <div className="relative">
@@ -873,13 +856,35 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       onChange={(e) => handleCountryChange(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-white cursor-pointer font-bold appearance-none pr-8 transition-all"
                     >
-                      {COUNTRIES.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.flag} {c.name} ({c.phonePrefix})
-                        </option>
-                      ))}
+                      {COUNTRY_REGION_ORDER.map((region) => {
+                        const groupCountries = COUNTRIES.filter((c) => c.regionGroup === region);
+                        if (groupCountries.length === 0) return null;
+                        return (
+                          <optgroup key={region} label={`${region} (${groupCountries.length})`}>
+                            {groupCountries.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.flag} {c.name} ({c.phonePrefix})
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      })}
                     </select>
                     <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                  <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[10px] text-slate-600 flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      <span className="font-bold text-slate-800">Address Format:</span> {selectedCountry.addressSystemSummary}
+                    </span>
+                    <span
+                      className={`font-mono font-bold shrink-0 px-1.5 py-0.5 rounded ${
+                        selectedCountry.postalRequired
+                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {selectedCountry.postalRequired ? 'Postal Required' : 'No National ZIP'}
+                    </span>
                   </div>
                 </div>
 
@@ -890,7 +895,7 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     <label className="block font-bold text-gray-700 mb-1 text-xs flex items-center justify-between">
                       <span>{selectedCountry.subdivisionLabel} <span className="text-orange-600">*</span></span>
                       <span className="text-[9px] font-mono text-gray-400 uppercase font-semibold">
-                        {availableSubdivisions.length} Available
+                        {availableSubdivisions.length} Regions
                       </span>
                     </label>
                     <div className="relative">
@@ -904,6 +909,9 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                             {s.name}
                           </option>
                         ))}
+                        <option value="__CUSTOM__">
+                          Other / Enter Custom {selectedCountry.subdivisionLabel}
+                        </option>
                       </select>
                       <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
@@ -913,39 +921,86 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                   <div>
                     <label className="block font-bold text-gray-700 mb-1 text-xs flex items-center justify-between">
                       <span>{selectedCountry.districtLabel} <span className="text-orange-600">*</span></span>
-                      <span className="text-[9px] font-mono text-gray-400 uppercase font-semibold">
-                        {availableDistricts.length} Options
-                      </span>
+                      {!isCustomSubdivision && (
+                        <span className="text-[9px] font-mono text-gray-400 uppercase font-semibold">
+                          {availableDistricts.length} Options
+                        </span>
+                      )}
                     </label>
-                    <div className="relative">
-                      <select
-                        value={selectedDistrict}
-                        onChange={(e) => setSelectedDistrict(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-white cursor-pointer font-semibold appearance-none pr-8 transition-all"
-                      >
-                        {availableDistricts.map((d, idx) => (
-                          <option key={idx} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
+                    {isCustomSubdivision ? (
+                      <input
+                        type="text"
+                        required
+                        placeholder={`Enter ${selectedCountry.districtLabel}`}
+                        value={customDistrict}
+                        onChange={(e) => {
+                          setCustomDistrict(e.target.value);
+                          if (stepError) setStepError(null);
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-orange-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-orange-50/20 font-medium"
+                      />
+                    ) : (
+                      <div className="relative">
+                        <select
+                          value={selectedDistrict}
+                          onChange={(e) => {
+                            setSelectedDistrict(e.target.value);
+                            if (stepError) setStepError(null);
+                          }}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-white cursor-pointer font-semibold appearance-none pr-8 transition-all"
+                        >
+                          {availableDistricts.map((d, idx) => (
+                            <option key={idx} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                          {!availableDistricts.some((d) => d.includes('Other') || d.includes('Custom')) && (
+                            <option value="__CUSTOM__">
+                              Other / Enter Custom {selectedCountry.districtLabel}
+                            </option>
+                          )}
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Optional Custom District */}
-                {(selectedDistrict.includes('Other') || selectedDistrict.includes('Custom')) && (
+                {/* Custom Subdivision Input when __CUSTOM__ selected */}
+                {isCustomSubdivision && (
                   <div className="animate-in fade-in slide-in-from-top-1 duration-150">
                     <label className="block font-bold text-gray-700 mb-1 text-xs">
-                      Specify Local District / Locality Name:
+                      Specify {selectedCountry.subdivisionLabel} Name <span className="text-orange-600">*</span>
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="Enter specific municipal or district area"
+                      placeholder={`Enter exact ${selectedCountry.subdivisionLabel} in ${selectedCountry.name}`}
+                      value={customSubdivision}
+                      onChange={(e) => {
+                        setCustomSubdivision(e.target.value);
+                        if (stepError) setStepError(null);
+                      }}
+                      className="w-full px-3.5 py-2 rounded-xl border border-orange-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-orange-50/20"
+                    />
+                  </div>
+                )}
+
+                {/* Optional Custom District when a pre-listed subdivision's Other/Custom is picked */}
+                {!isCustomSubdivision && (selectedDistrict === '__CUSTOM__' || selectedDistrict.includes('Other') || selectedDistrict.includes('Custom')) && (
+                  <div className="animate-in fade-in slide-in-from-top-1 duration-150">
+                    <label className="block font-bold text-gray-700 mb-1 text-xs">
+                      Specify {selectedCountry.districtLabel} Name <span className="text-orange-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder={`Enter exact ${selectedCountry.districtLabel}`}
                       value={customDistrict}
-                      onChange={(e) => setCustomDistrict(e.target.value)}
+                      onChange={(e) => {
+                        setCustomDistrict(e.target.value);
+                        if (stepError) setStepError(null);
+                      }}
                       className="w-full px-3.5 py-2 rounded-xl border border-orange-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 bg-orange-50/20"
                     />
                   </div>
@@ -955,11 +1010,16 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-gray-700 mb-1 text-xs">
-                      {selectedCountry.postalLabel} <span className="text-orange-600">*</span>
+                      {selectedCountry.postalLabel}{' '}
+                      {selectedCountry.postalRequired ? (
+                        <span className="text-orange-600">*</span>
+                      ) : (
+                        <span className="text-gray-400 font-normal">(Optional)</span>
+                      )}
                     </label>
                     <input
                       type="text"
-                      required
+                      required={selectedCountry.postalRequired}
                       placeholder={selectedCountry.postalPlaceholder}
                       value={formData.zipCode}
                       onChange={(e) => {
@@ -968,6 +1028,9 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       }}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 font-mono transition-all font-medium"
                     />
+                    <p className="text-[10px] text-gray-500 mt-1 leading-tight">
+                      {selectedCountry.postalFormatHint}
+                    </p>
                   </div>
 
                   <div>
@@ -993,18 +1056,45 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                   </div>
                 </div>
 
-                {/* Street Address */}
+                {/* Secondary Address Division (Barangay, Colonia, Bairro, Suburb, Kebele, Tambon, etc.) */}
+                {selectedCountry.secondaryLineLabel && (
+                  <div className="animate-in fade-in slide-in-from-top-1 duration-150">
+                    <label className="block font-bold text-gray-700 mb-1 text-xs">
+                      {selectedCountry.secondaryLineLabel}{' '}
+                      <span className="text-gray-400 font-normal">(Country-specific field)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={selectedCountry.secondaryLinePlaceholder || `Enter ${selectedCountry.secondaryLineLabel}`}
+                      value={formData.secondaryLine}
+                      onChange={(e) => {
+                        setFormData({ ...formData, secondaryLine: e.target.value });
+                        if (stepError) setStepError(null);
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 transition-all font-medium"
+                    />
+                  </div>
+                )}
+
+                {/* Street Address / Country-Specific Plot & Locality */}
                 <div>
                   <label className="block font-bold text-gray-700 mb-1 text-xs">
-                    Street Address / Plot Landmark <span className="text-gray-400 font-normal">(Optional)</span>
+                    {selectedCountry.streetLabel}{' '}
+                    {selectedCountry.streetRequired || !selectedCountry.postalRequired ? (
+                      <span className="text-orange-600">*</span>
+                    ) : (
+                      <span className="text-gray-400 font-normal">(Optional)</span>
+                    )}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. 1420 Desert Sun Way, Plot #24, or Nearest Landmark"
+                    required={Boolean(selectedCountry.streetRequired || !selectedCountry.postalRequired)}
+                    placeholder={selectedCountry.streetPlaceholder}
                     value={formData.streetAddress}
-                    onChange={(e) =>
-                      setFormData({ ...formData, streetAddress: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setFormData({ ...formData, streetAddress: e.target.value });
+                      if (stepError) setStepError(null);
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 text-xs text-gray-900 transition-all font-medium"
                   />
                 </div>
@@ -1014,15 +1104,14 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                   <div className="flex items-center justify-between text-[11px] font-bold text-orange-950">
                     <span className="flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-orange-600" />
-                      <span>Calibrated Freight Route:</span>
+                      <span>Calibrated Freight Address:</span>
                     </span>
                     <span className="font-mono text-[10px] text-orange-700 bg-white/80 px-2 py-0.5 rounded-md border border-orange-200">
                       {selectedCountry.flag} {selectedCountry.code}
                     </span>
                   </div>
                   <div className="font-semibold text-gray-900 text-xs truncate">
-                    {resolvedDistrict}, {subdivisionName}, {selectedCountry.name}
-                    {formData.zipCode ? ` (${formData.zipCode})` : ''}
+                    {fullDeliveryAddress}
                   </div>
                   <div className="text-[10px] text-gray-500 flex items-center gap-1">
                     <Truck className="w-3 h-3 text-gray-400 shrink-0" />
@@ -1050,107 +1139,65 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                   </span>
                 </div>
 
-                {/* 4 Funding Option Cards */}
+                {/* Enabled Funding Option Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {/* Option 1: Milestone Plan */}
-                  <div
-                    onClick={() => setPaymentOption('milestone')}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer relative text-left ${
-                      paymentOption === 'milestone'
+                  {enabledPlanMethods.map((plan) => {
+                    const isSelected = paymentOption === plan.id;
+                    const borderStyle =
+                      plan.id === 'bank_mortgage'
+                        ? isSelected
+                          ? 'border-blue-600 bg-blue-50/40 ring-2 ring-blue-500/20 shadow-xs'
+                          : 'border-gray-200 bg-white hover:bg-gray-50'
+                        : plan.id === 'gov_scheme'
+                        ? isSelected
+                          ? 'border-emerald-600 bg-emerald-50/40 ring-2 ring-emerald-500/20 shadow-xs'
+                          : 'border-gray-200 bg-white hover:bg-gray-50'
+                        : isSelected
                         ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/20 shadow-xs'
-                        : 'border-gray-200 bg-white hover:bg-gray-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-black text-gray-950 flex items-center gap-1.5">
-                        <CreditCard className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                        <span>Direct Milestone Plan</span>
-                      </span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
-                        paymentOption === 'milestone' ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-600'
-                      }`}>
-                        {paymentOption === 'milestone' ? 'Selected' : 'Select'}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-gray-600 leading-snug">
-                      Pay progressively in 4 transparent stages: House build first, ocean freight next, customs/transport on arrival, and assembly on site.
-                    </p>
-                  </div>
+                        : 'border-gray-200 bg-white hover:bg-gray-50';
+                    const badgeStyle =
+                      plan.id === 'bank_mortgage'
+                        ? isSelected
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-blue-100 text-blue-800'
+                        : plan.id === 'gov_scheme'
+                        ? isSelected
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-emerald-100 text-emerald-800'
+                        : isSelected
+                        ? 'bg-orange-600 text-white'
+                        : 'bg-gray-100 text-gray-600';
 
-                  {/* Option 2: Full Turnkey Payment */}
-                  <div
-                    onClick={() => setPaymentOption('full')}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer relative text-left ${
-                      paymentOption === 'full'
-                        ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/20 shadow-xs'
-                        : 'border-gray-200 bg-white hover:bg-gray-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-black text-gray-950 flex items-center gap-1.5">
-                        <Building className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Full Turnkey Invoice</span>
-                      </span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
-                        paymentOption === 'full' ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-600'
-                      }`}>
-                        {paymentOption === 'full' ? 'Selected' : 'Select'}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-gray-600 leading-snug">
-                      Single consolidated contract covering manufacturing, international shipping, destination port clearance, and certified assembly.
-                    </p>
-                  </div>
-
-                  {/* Option 3: Commercial Bank Mortgage */}
-                  <div
-                    onClick={() => setPaymentOption('bank_mortgage')}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer relative text-left ${
-                      paymentOption === 'bank_mortgage'
-                        ? 'border-blue-600 bg-blue-50/40 ring-2 ring-blue-500/20 shadow-xs'
-                        : 'border-gray-200 bg-white hover:bg-gray-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-black text-gray-950 flex items-center gap-1.5">
-                        <Landmark className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                        <span>Bank Mortgage &amp; Loans</span>
-                      </span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
-                        paymentOption === 'bank_mortgage' ? 'bg-blue-600 text-white' : 'bg-blue-100 text-blue-800'
-                      }`}>
-                        {paymentOption === 'bank_mortgage' ? 'Selected' : 'Explore'}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-gray-600 leading-snug">
-                      Pre-qualify with partner banks (Republic Bank, Stanbic, Ecobank, Absa). Spread payments over 5–20 years with loan pre-approval.
-                    </p>
-                  </div>
-
-                  {/* Option 4: Government Housing Scheme */}
-                  <div
-                    onClick={() => setPaymentOption('gov_scheme')}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer relative text-left ${
-                      paymentOption === 'gov_scheme'
-                        ? 'border-emerald-600 bg-emerald-50/40 ring-2 ring-emerald-500/20 shadow-xs'
-                        : 'border-gray-200 bg-white hover:bg-gray-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-black text-gray-950 flex items-center gap-1.5">
-                        <Award className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        <span>Gov Housing Schemes</span>
-                      </span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
-                        paymentOption === 'gov_scheme' ? 'bg-emerald-600 text-white' : 'bg-emerald-100 text-emerald-800'
-                      }`}>
-                        {paymentOption === 'gov_scheme' ? 'Selected' : 'Subsidized'}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-gray-600 leading-snug">
-                      Access National Housing &amp; Mortgage Fund (NHF) concessional rates ({isGHS ? '11.5%' : '6.5%'}) for civil servants &amp; contributors.
-                    </p>
-                  </div>
+                    return (
+                      <div
+                        key={plan.id}
+                        onClick={() => setPaymentOption(plan.id)}
+                        className={`p-3 rounded-2xl border transition-all cursor-pointer relative text-left ${borderStyle}`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-black text-gray-950 flex items-center gap-1.5">
+                            {plan.id === 'milestone' && <CreditCard className="w-3.5 h-3.5 text-orange-600 shrink-0" />}
+                            {plan.id === 'full' && <Building className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
+                            {plan.id === 'bank_mortgage' && <Landmark className="w-3.5 h-3.5 text-blue-700 shrink-0" />}
+                            {plan.id === 'gov_scheme' && <Award className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
+                            <span>{plan.title}</span>
+                          </span>
+                          <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${badgeStyle}`}>
+                            {isSelected
+                              ? 'Selected'
+                              : plan.id === 'bank_mortgage'
+                              ? 'Explore'
+                              : plan.id === 'gov_scheme'
+                              ? plan.badgeText || 'Subsidized'
+                              : 'Select'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-gray-600 leading-snug">
+                          {plan.description}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* 1. Milestone Roadmap View */}
@@ -1159,116 +1206,128 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     <div className="flex items-center justify-between text-xs pb-1 border-b border-gray-200/70">
                       <span className="font-extrabold text-gray-900 flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-orange-600" />
-                        <span>Transparent 4-Stage Milestone Schedule</span>
+                        <span>Transparent {generatedMilestones.length}-Stage Milestone Schedule</span>
                       </span>
                       <span className="text-[10px] text-gray-500 font-medium">Stage-by-Stage</span>
                     </div>
 
                     <div className="space-y-2">
-                      {/* Milestone 1 */}
-                      <div className="p-2.5 rounded-xl bg-white border border-gray-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-5 h-5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-black flex items-center justify-center shrink-0">1</span>
-                            <span className="font-bold text-gray-900 text-xs">House Manufacturing (Paid Separately)</span>
-                          </div>
-                          <span className="font-mono font-bold text-gray-950 text-xs">
-                            {formatCurrency(totalPrice, config.currency, { ratesMap: config.exchangeRates })}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-orange-800 font-medium pl-6">
-                          ⏰ Due separately upfront to start manufacturing in factory
-                        </div>
-                        <p className="text-[10px] text-gray-500 pl-6 leading-relaxed">
-                          Q235 steel chassis, Rockwool insulation panels, Low-E glass, interior bathroom/kitchen modules, and customized finishes.
-                        </p>
-                        <div className="pl-6 pt-0.5 text-[9px] text-emerald-700 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>{formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit paid today locks queue &amp; credits toward this milestone.</span>
-                        </div>
-                      </div>
+                      {generatedMilestones.map((ms, idx) => {
+                        const themeNumClass =
+                          ms.colorTheme === 'blue'
+                            ? 'bg-blue-100 text-blue-800'
+                            : ms.colorTheme === 'amber'
+                            ? 'bg-amber-100 text-amber-800'
+                            : ms.colorTheme === 'emerald'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : ms.colorTheme === 'slate'
+                            ? 'bg-gray-200 text-gray-800'
+                            : 'bg-orange-100 text-orange-800';
+                        const themeTimingClass =
+                          ms.colorTheme === 'blue'
+                            ? 'text-blue-800'
+                            : ms.colorTheme === 'amber'
+                            ? 'text-amber-800'
+                            : ms.colorTheme === 'emerald'
+                            ? 'text-emerald-800'
+                            : ms.colorTheme === 'slate'
+                            ? 'text-gray-700'
+                            : 'text-orange-800';
 
-                      {/* Milestone 2 */}
-                      <div className="p-2.5 rounded-xl bg-white border border-gray-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-black flex items-center justify-center shrink-0">2</span>
-                            <span className="font-bold text-gray-900 text-xs">International Freight &amp; Insurance</span>
+                        return (
+                          <div key={ms.id} className="p-2.5 rounded-xl bg-white border border-gray-200/80 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${themeNumClass}`}>
+                                  {idx + 1}
+                                </span>
+                                <span className="font-bold text-gray-900 text-xs">{ms.title.replace(/^\d+\.\s*/, '')}</span>
+                              </div>
+                              <span className="font-mono font-bold text-gray-950 text-xs tabular-nums">
+                                {formatCurrency(ms.amount, config.currency, { ratesMap: config.exchangeRates })}
+                              </span>
+                            </div>
+                            <div className={`text-[10px] font-medium pl-6 ${themeTimingClass}`}>
+                              ⏰ {ms.timing}
+                            </div>
+                            <p className="text-[10px] text-gray-500 pl-6 leading-relaxed">
+                              {ms.description}
+                            </p>
+                            {ms.isHouseSeparate && paymentPlansCfg.depositPolicy.creditDepositToStageOne && (
+                              <div className="pl-6 pt-0.5 text-[9px] text-emerald-700 font-semibold flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>
+                                  {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit paid today locks queue &amp; credits toward this milestone.
+                                </span>
+                              </div>
+                            )}
                           </div>
-                          <span className="font-mono font-bold text-gray-950 text-xs">
-                            {formatCurrency(activeFreightCost, config.currency, { ratesMap: config.exchangeRates })}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-blue-800 font-medium pl-6">
-                          ⏰ Due after the factory has finished manufacturing the house
-                        </div>
-                        <p className="text-[10px] text-gray-500 pl-6 leading-relaxed">
-                          Sealed 40HQ container ocean freight shipping &amp; transit cargo coverage from the factory port to arrival seaport.
-                        </p>
-                      </div>
-
-                      {/* Milestone 3 */}
-                      <div className="p-2.5 rounded-xl bg-white border border-gray-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-5 h-5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black flex items-center justify-center shrink-0">3</span>
-                            <span className="font-bold text-gray-900 text-xs">Customs Clearing &amp; Local Logistics</span>
-                          </div>
-                          <span className="font-mono font-bold text-gray-950 text-xs">
-                            {formatCurrency(activeClearingCost, config.currency, { ratesMap: config.exchangeRates })}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-amber-800 font-medium pl-6">
-                          ⏰ Due when your container arrives at the destination port
-                        </div>
-                        <p className="text-[10px] text-gray-500 pl-6 leading-relaxed">
-                          Port customs clearance, terminal cargo handling, duty documentation, and domestic flatbed transport of the container to your site.
-                        </p>
-                      </div>
-
-                      {/* Milestone 4 */}
-                      <div className="p-2.5 rounded-xl bg-white border border-gray-200/80 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black flex items-center justify-center shrink-0">4</span>
-                            <span className="font-bold text-gray-900 text-xs">Site Preparation, Permits &amp; Installation</span>
-                          </div>
-                          <span className="font-mono font-bold text-gray-950 text-xs">
-                            {formatCurrency(activeInstallationCost, config.currency, { ratesMap: config.exchangeRates })}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-emerald-800 font-medium pl-6">
-                          ⏰ Due upon container arrival on site for installation
-                        </div>
-                        <p className="text-[10px] text-gray-500 pl-6 leading-relaxed">
-                          Certified crane placement, local municipal permission fees, foundation tie-downs, wing expansion, and utility connections.
-                        </p>
-                      </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
                 {/* 2. Full Turnkey Payment View */}
                 {paymentOption === 'full' && (
-                  <div className="p-3.5 bg-gray-50 rounded-2xl border border-gray-200 text-xs space-y-2">
-                    <div className="flex justify-between text-gray-600">
-                      <span>House Base &amp; Custom Options:</span>
-                      <span className="font-mono font-bold text-gray-900">{formatCurrency(totalPrice, config.currency, { ratesMap: config.exchangeRates })}</span>
-                    </div>
-                    {taxAmount > 0 && (
+                  <div className="p-3.5 bg-gray-50 rounded-2xl border border-gray-200 text-xs space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="flex justify-between text-gray-600">
-                        <span>Taxes &amp; Statutory Levies:</span>
-                        <span className="font-mono font-bold text-gray-900">{formatCurrency(taxAmount, config.currency, { ratesMap: config.exchangeRates })}</span>
+                        <span>House Base &amp; Custom Options:</span>
+                        <span className="font-mono font-bold text-gray-900 tabular-nums">
+                          {formatCurrency(totalPrice, config.currency, { ratesMap: config.exchangeRates })}
+                        </span>
+                      </div>
+                      {taxAmount > 0 && (
+                        <div className="flex justify-between text-gray-600">
+                          <span>Taxes &amp; Statutory Levies:</span>
+                          <span className="font-mono font-bold text-gray-900 tabular-nums">
+                            {formatCurrency(taxAmount, config.currency, { ratesMap: config.exchangeRates })}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-gray-600">
+                        <span>Freight, Customs, Permits &amp; Site Prep:</span>
+                        <span className="font-mono font-bold text-gray-900 tabular-nums">
+                          {formatCurrency(activeFreightCost + activeSitePrepCost, config.currency, { ratesMap: config.exchangeRates })}
+                        </span>
+                      </div>
+                      {fullPaymentPricing.discountUsd > 0 && (
+                        <div className="flex justify-between text-emerald-700 font-semibold">
+                          <span>
+                            {paymentPlansCfg.fullPayment.discountLabel} ({fullPaymentPricing.discountPercent}%):
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            -{formatCurrency(fullPaymentPricing.discountUsd, config.currency, { ratesMap: config.exchangeRates })}
+                          </span>
+                        </div>
+                      )}
+                      {fullPaymentPricing.processingFeeUsd > 0 && (
+                        <div className="flex justify-between text-gray-600">
+                          <span>Wire / Processing Fee:</span>
+                          <span className="font-mono font-bold tabular-nums">
+                            +{formatCurrency(fullPaymentPricing.processingFeeUsd, config.currency, { ratesMap: config.exchangeRates })}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-gray-950 font-bold pt-2 border-t border-gray-200 text-sm">
+                        <span>Total Turnkey Investment:</span>
+                        <span className="font-mono text-orange-700 tabular-nums">
+                          {formatCurrency(checkoutTotal, config.currency, { ratesMap: config.exchangeRates })}
+                        </span>
+                      </div>
+                    </div>
+
+                    {paymentPlansCfg.fullPayment.includedBenefits.length > 0 && (
+                      <div className="pt-2 border-t border-gray-200/80 space-y-1">
+                        {paymentPlansCfg.fullPayment.includedBenefits.map((benefit, bIdx) => (
+                          <div key={bIdx} className="flex items-start gap-1.5 text-[10.5px] text-gray-700">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <span>{benefit}</span>
+                          </div>
+                        ))}
                       </div>
                     )}
-                    <div className="flex justify-between text-gray-600">
-                      <span>Freight, Customs, Permits &amp; Site Prep:</span>
-                      <span className="font-mono font-bold text-gray-900">{formatCurrency(activeFreightCost + activeSitePrepCost, config.currency, { ratesMap: config.exchangeRates })}</span>
-                    </div>
-                    <div className="flex justify-between text-gray-950 font-bold pt-2 border-t border-gray-200 text-sm">
-                      <span>Total Turnkey Investment:</span>
-                      <span className="font-mono text-orange-700">{formatCurrency(checkoutTotal, config.currency, { ratesMap: config.exchangeRates })}</span>
-                    </div>
                   </div>
                 )}
 
@@ -1283,12 +1342,12 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                         </span>
                       </div>
                       <span className="text-[10px] text-blue-700 font-bold bg-blue-100/80 px-2 py-0.5 rounded-md">
-                        Supporting Banks
+                        {paymentPlansCfg.bankMortgage.costBuildupBadge || 'Supporting Banks'}
                       </span>
                     </div>
 
                     <div className="text-[10.5px] text-blue-900 bg-blue-100/70 p-2.5 rounded-xl border border-blue-200/80 leading-relaxed">
-                      <strong>Financing Notice:</strong> We do not have monthly financing on our platform. All financing options, underwriting, and loan terms are managed entirely by our supporting banks.
+                      <strong>Financing Notice:</strong> {paymentPlansCfg.bankMortgage.financingNotice}
                     </div>
 
                     {/* Bank Selection Cards */}
@@ -1297,12 +1356,20 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                         Select Preferred Financing Partner:
                       </label>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {PARTNER_BANKS.map((b) => (
+                        {activePartnerBanks.map((b) => (
                           <div
                             key={b.id}
-                            onClick={() => setMortgageBank(b.name)}
+                            onClick={() => {
+                              setMortgageBank(b.name);
+                              if (mortgageDownPaymentPct < b.minDownPaymentPct) {
+                                setMortgageDownPaymentPct(b.minDownPaymentPct);
+                              }
+                              if (mortgageTenure > b.maxTenureYears) {
+                                setMortgageTenure(b.maxTenureYears);
+                              }
+                            }}
                             className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
-                              mortgageBank === b.name
+                              (selectedBankCfg?.id || mortgageBank) === b.id || mortgageBank === b.name
                                 ? 'bg-white border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
                                 : 'bg-white/70 border-gray-200 hover:bg-white text-gray-600'
                             }`}
@@ -1320,10 +1387,10 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <div className="bg-white p-2.5 rounded-xl border border-blue-100 space-y-1.5">
                         <div className="flex justify-between items-center text-[11px] font-bold text-gray-700">
                           <span>Loan Tenure:</span>
-                          <span className="font-mono text-blue-700 font-black">{mortgageTenure} Years</span>
+                          <span className="font-mono text-blue-700 font-black tabular-nums">{mortgageTenure} Years</span>
                         </div>
                         <div className="grid grid-cols-4 gap-1">
-                          {[5, 10, 15, 20].map((yr) => (
+                          {paymentPlansCfg.bankMortgage.tenurePresets.map((yr) => (
                             <button
                               key={yr}
                               type="button"
@@ -1344,10 +1411,10 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <div className="bg-white p-2.5 rounded-xl border border-blue-100 space-y-1.5">
                         <div className="flex justify-between items-center text-[11px] font-bold text-gray-700">
                           <span>Down Payment:</span>
-                          <span className="font-mono text-blue-700 font-black">{mortgageDownPaymentPct}%</span>
+                          <span className="font-mono text-blue-700 font-black tabular-nums">{mortgageDownPaymentPct}%</span>
                         </div>
                         <div className="grid grid-cols-3 gap-1">
-                          {[15, 20, 30].map((pct) => (
+                          {paymentPlansCfg.bankMortgage.downPaymentPresets.map((pct) => (
                             <button
                               key={pct}
                               type="button"
@@ -1370,13 +1437,13 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <div className="grid grid-cols-2 gap-2 text-xs border-b border-white/10 pb-2">
                         <div>
                           <div className="text-[9.5px] uppercase tracking-wider text-blue-200 font-semibold">Down Payment ({mortgageDownPaymentPct}%)</div>
-                          <div className="font-mono font-bold text-white text-xs">
+                          <div className="font-mono font-bold text-white text-xs tabular-nums">
                             {formatCurrency(bankDownPaymentAmount, config.currency, { ratesMap: config.exchangeRates })}
                           </div>
                         </div>
                         <div>
                           <div className="text-[9.5px] uppercase tracking-wider text-blue-200 font-semibold">Financed Principal</div>
-                          <div className="font-mono font-bold text-white text-xs">
+                          <div className="font-mono font-bold text-white text-xs tabular-nums">
                             {formatCurrency(bankFinancedPrincipal, config.currency, { ratesMap: config.exchangeRates })}
                           </div>
                         </div>
@@ -1388,72 +1455,73 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                             <Calculator className="w-3 h-3 text-amber-400" />
                             <span>Estimated Monthly Installment</span>
                           </div>
-                          <div className="text-[10px] text-white/70">
-                            Based on ~{isGHS ? '19.5% p.a.' : '9.5% p.a.'} over {mortgageTenure} years
+                          <div className="text-[10px] text-white/70 tabular-nums">
+                            Based on ~{commercialRatePct}% p.a. over {mortgageTenure} years
                           </div>
                         </div>
-                        <div className="font-mono font-black text-amber-300 text-base sm:text-lg">
+                        <div className="font-mono font-black text-amber-300 text-base sm:text-lg tabular-nums">
                           ~{formatCurrency(bankEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}<span className="text-xs text-white/80 font-normal">/mo</span>
                         </div>
                       </div>
                     </div>
 
                     {/* Employment Type Selector */}
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Applicant Income / Employment Status:
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                        {[
-                          { id: 'salaried', label: 'Formal Salaried' },
-                          { id: 'civil_servant', label: 'Public Sector / Civil' },
-                          { id: 'self_employed', label: 'Business Owner' },
-                          { id: 'diaspora', label: 'Diaspora Remittance' },
-                        ].map((emp) => (
-                          <button
-                            key={emp.id}
-                            type="button"
-                            onClick={() => setEmploymentType(emp.id)}
-                            className={`py-1.5 px-2 rounded-xl text-[10.5px] font-semibold border transition-all text-center cursor-pointer ${
-                              employmentType === emp.id
-                                ? 'bg-white border-blue-600 text-blue-900 ring-1 ring-blue-500/20 font-bold'
-                                : 'bg-white/60 border-gray-200 text-gray-600 hover:bg-white'
-                            }`}
-                          >
-                            {emp.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Pre-approval Toggle */}
-                    <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-xl border border-blue-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={requestBankPreApproval}
-                        onChange={(e) => setRequestBankPreApproval(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500/30 border-gray-300 accent-blue-600 cursor-pointer"
-                      />
-                      <div className="text-[11px] leading-snug text-gray-700">
-                        <span className="font-bold text-gray-950">Forward dossier to {mortgageBank} for loan pre-qualification.</span>
-                        <div className="text-[10px] text-gray-500 mt-0.5">
-                          A 10Apples mortgage advisor will assist you with paperwork. Your {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit secures production placement while underwriting finishes.
+                    {activeEmploymentProfiles.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Applicant Income / Employment Status:
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {activeEmploymentProfiles.map((emp) => (
+                            <button
+                              key={emp.id}
+                              type="button"
+                              onClick={() => setEmploymentType(emp.id)}
+                              className={`py-1.5 px-2 rounded-xl text-[10.5px] font-semibold border transition-all text-center cursor-pointer ${
+                                employmentType === emp.id
+                                  ? 'bg-white border-blue-600 text-blue-900 ring-1 ring-blue-500/20 font-bold'
+                                  : 'bg-white/60 border-gray-200 text-gray-600 hover:bg-white'
+                              }`}
+                            >
+                              {emp.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    </label>
+                    )}
+
+                    {/* Pre-approval Toggle */}
+                    {paymentPlansCfg.bankMortgage.allowPreApprovalForwarding && (
+                      <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-xl border border-blue-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={requestBankPreApproval}
+                          onChange={(e) => setRequestBankPreApproval(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500/30 border-gray-300 accent-blue-600 cursor-pointer"
+                        />
+                        <div className="text-[11px] leading-snug text-gray-700">
+                          <span className="font-bold text-gray-950">Forward dossier to {selectedBankCfg?.name || mortgageBank} for loan pre-qualification.</span>
+                          <div className="text-[10px] text-gray-500 mt-0.5">
+                            A 10Apples mortgage advisor will assist you with paperwork. Your {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit secures production placement while underwriting finishes.
+                          </div>
+                        </div>
+                      </label>
+                    )}
 
                     {/* Eligibility Checklist Note */}
-                    <div className="p-2.5 bg-blue-100/40 rounded-xl border border-blue-200/80 text-[10.5px] text-blue-950 space-y-1">
-                      <div className="font-bold flex items-center gap-1 text-[11px]">
-                        <CheckSquare className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                        <span>Mortgage Pre-Qualification Requirements:</span>
+                    {paymentPlansCfg.bankMortgage.preQualificationRequirements.length > 0 && (
+                      <div className="p-2.5 bg-blue-100/40 rounded-xl border border-blue-200/80 text-[10.5px] text-blue-950 space-y-1">
+                        <div className="font-bold flex items-center gap-1 text-[11px]">
+                          <CheckSquare className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                          <span>Mortgage Pre-Qualification Requirements:</span>
+                        </div>
+                        <ul className="list-disc list-inside space-y-0.5 text-gray-600 pl-1 text-[10px]">
+                          {paymentPlansCfg.bankMortgage.preQualificationRequirements.map((req, rIdx) => (
+                            <li key={rIdx}>{req}</li>
+                          ))}
+                        </ul>
                       </div>
-                      <ul className="list-disc list-inside space-y-0.5 text-gray-600 pl-1 text-[10px]">
-                        <li>3–6 months recent payslips or 12 months audited bank statements</li>
-                        <li>Valid Ghana Card / Passport &amp; Tax/SSNIT Number</li>
-                        <li>Site allocation, land title deed, or lease agreement</li>
-                      </ul>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -1468,29 +1536,29 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                         </span>
                       </div>
                       <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300">
-                        Subsidized Scheme
+                        {paymentPlansCfg.plans.gov_scheme.badgeText || 'Subsidized Scheme'}
                       </span>
                     </div>
 
                     <div className="text-[10.5px] text-emerald-950 bg-emerald-100/70 p-2.5 rounded-xl border border-emerald-200/80 leading-relaxed">
-                      <strong>Financing Notice:</strong> 10Apples does not provide in-house credit. All subsidized housing facilities and monthly terms are managed and disbursed directly by our partner banks under the national housing scheme.
+                      <strong>Financing Notice:</strong> {paymentPlansCfg.govScheme.financingNotice}
                     </div>
 
                     {/* Scheme Cards */}
                     <div className="space-y-1.5">
-                      {GOV_HOUSING_SCHEMES.map((scheme) => (
+                      {activeGovSchemes.map((scheme) => (
                         <div
                           key={scheme.id}
                           onClick={() => setGovSchemeCategory(scheme.id)}
                           className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
-                            govSchemeCategory === scheme.id
+                            (selectedGovScheme?.id || govSchemeCategory) === scheme.id
                               ? 'bg-white border-emerald-600 ring-2 ring-emerald-500/20 shadow-xs'
                               : 'bg-white/70 border-gray-200 hover:bg-white text-gray-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center justify-between mb-1 gap-2">
                             <span className="font-bold text-xs text-gray-950">{scheme.title}</span>
-                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
                               {scheme.rateLabel}
                             </span>
                           </div>
@@ -1506,14 +1574,18 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     <div className="p-3 bg-gradient-to-br from-emerald-900 to-teal-950 text-white rounded-2xl space-y-2 shadow-xs">
                       <div className="grid grid-cols-2 gap-2 text-xs border-b border-white/10 pb-2">
                         <div>
-                          <div className="text-[9.5px] uppercase tracking-wider text-emerald-200 font-semibold">Subsidized Down Payment (15%)</div>
-                          <div className="font-mono font-bold text-white text-xs">
+                          <div className="text-[9.5px] uppercase tracking-wider text-emerald-200 font-semibold">
+                            Subsidized Down Payment ({govDownPaymentPct}%)
+                          </div>
+                          <div className="font-mono font-bold text-white text-xs tabular-nums">
                             {formatCurrency(govDownPaymentAmount, config.currency, { ratesMap: config.exchangeRates })}
                           </div>
                         </div>
                         <div>
                           <div className="text-[9.5px] uppercase tracking-wider text-emerald-200 font-semibold">Concessional Loan Term</div>
-                          <div className="font-mono font-bold text-white text-xs">20 Years @ {isGHS ? '11.5% p.a.' : '6.5% p.a.'}</div>
+                          <div className="font-mono font-bold text-white text-xs tabular-nums">
+                            {govTenureYears} Years @ {govSchemeRatePct}% p.a.
+                          </div>
                         </div>
                       </div>
 
@@ -1523,11 +1595,13 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                             <Percent className="w-3 h-3 text-amber-300" />
                             <span>Concessional Monthly Installment</span>
                           </div>
-                          <div className="text-[10px] text-amber-300 font-semibold">
-                            Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo vs commercial rates!
-                          </div>
+                          {paymentPlansCfg.govScheme.showSavingsComparison && (
+                            <div className="text-[10px] text-amber-300 font-semibold tabular-nums">
+                              Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo vs commercial rates!
+                            </div>
+                          )}
                         </div>
-                        <div className="font-mono font-black text-amber-300 text-base sm:text-lg">
+                        <div className="font-mono font-black text-amber-300 text-base sm:text-lg tabular-nums">
                           ~{formatCurrency(govEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}<span className="text-xs text-white/80 font-normal">/mo</span>
                         </div>
                       </div>
@@ -1536,11 +1610,14 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     {/* Government Scheme Applicant Input */}
                     <div className="space-y-1.5">
                       <label className="block text-[11px] font-bold text-gray-700">
-                        Ghana Card, SSNIT Contributor ID, or Staff ID <span className="text-gray-400 font-normal">(Optional for pre-screening)</span>:
+                        {paymentPlansCfg.govScheme.applicantIdLabel}{' '}
+                        <span className="text-gray-400 font-normal">
+                          ({paymentPlansCfg.govScheme.applicantIdRequired ? 'Required' : 'Optional for pre-screening'})
+                        </span>:
                       </label>
                       <input
                         type="text"
-                        placeholder="e.g. GHA-123456789-0 or SSNIT # / Ministry Staff ID"
+                        placeholder={paymentPlansCfg.govScheme.applicantIdPlaceholder}
                         value={applicantIdOrSsnit}
                         onChange={(e) => setApplicantIdOrSsnit(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-xs text-gray-900 bg-white"
@@ -1548,20 +1625,22 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     </div>
 
                     {/* Subsidy Screening Checkbox */}
-                    <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-xl border border-emerald-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={requestGovSubsidyScreening}
-                        onChange={(e) => setRequestGovSubsidyScreening(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500/30 border-gray-300 accent-emerald-600 cursor-pointer"
-                      />
-                      <div className="text-[11px] leading-snug text-gray-700">
-                        <span className="font-bold text-gray-950">Apply for Government Housing Scheme / NHF subsidy verification.</span>
-                        <div className="text-[10px] text-gray-500 mt-0.5">
-                          10Apples will submit your architectural specifications to the National Housing and Mortgage Fund window. Your {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit secures your slot while scheme eligibility is verified.
+                    {paymentPlansCfg.govScheme.allowSubsidyScreening && (
+                      <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-xl border border-emerald-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={requestGovSubsidyScreening}
+                          onChange={(e) => setRequestGovSubsidyScreening(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500/30 border-gray-300 accent-emerald-600 cursor-pointer"
+                        />
+                        <div className="text-[11px] leading-snug text-gray-700">
+                          <span className="font-bold text-gray-950">Apply for Government Housing Scheme / NHF subsidy verification.</span>
+                          <div className="text-[10px] text-gray-500 mt-0.5">
+                            10Apples will submit your architectural specifications to the National Housing and Mortgage Fund window. Your {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })} deposit secures your slot while scheme eligibility is verified.
+                          </div>
                         </div>
-                      </div>
-                    </label>
+                      </label>
+                    )}
                   </div>
                 )}
               </div>
@@ -1741,10 +1820,10 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                   <div className="flex justify-between items-center text-gray-700">
                     <span className="font-semibold">Payment / Funding Plan:</span>
                     <span className="font-bold text-orange-700">
-                      {paymentOption === 'milestone' && 'Milestone Plan (4 Tranches)'}
-                      {paymentOption === 'full' && 'Full Turnkey Invoice'}
-                      {paymentOption === 'bank_mortgage' && `Bank Mortgage (${mortgageBank})`}
-                      {paymentOption === 'gov_scheme' && 'Gov Housing Scheme (NHF)'}
+                      {paymentOption === 'milestone' && `${paymentPlansCfg.plans.milestone.title} (${generatedMilestones.length} Tranches)`}
+                      {paymentOption === 'full' && paymentPlansCfg.plans.full.title}
+                      {paymentOption === 'bank_mortgage' && `${paymentPlansCfg.plans.bank_mortgage.shortLabel} (${selectedBankCfg?.name || mortgageBank})`}
+                      {paymentOption === 'gov_scheme' && (selectedGovScheme?.title || paymentPlansCfg.plans.gov_scheme.title)}
                     </span>
                   </div>
 
@@ -1753,14 +1832,14 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="font-bold text-blue-900 flex items-center gap-1">
                           <Landmark className="w-3.5 h-3.5 text-blue-700" />
-                          <span>Pre-Qualification ({mortgageBank}):</span>
+                          <span>Pre-Qualification ({selectedBankCfg?.name || mortgageBank}):</span>
                         </span>
-                        <span className="font-mono font-bold text-blue-800">
+                        <span className="font-mono font-bold text-blue-800 tabular-nums">
                           ~{formatCurrency(bankEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo
                         </span>
                       </div>
                       <div className="text-[10px] text-gray-600 flex justify-between">
-                        <span>{mortgageTenure} Yrs tenure • {mortgageDownPaymentPct}% down payment</span>
+                        <span>{mortgageTenure} Yrs tenure · {mortgageDownPaymentPct}% down payment</span>
                         <span className="text-blue-700 font-semibold">{requestBankPreApproval ? 'Dossier Forwarding Active' : 'Self Arranged'}</span>
                       </div>
                     </div>
@@ -1773,20 +1852,29 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                           <Award className="w-3.5 h-3.5 text-emerald-700" />
                           <span>NHF Subsidized Concessional Rate:</span>
                         </span>
-                        <span className="font-mono font-bold text-emerald-800">
+                        <span className="font-mono font-bold text-emerald-800 tabular-nums">
                           ~{formatCurrency(govEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo
                         </span>
                       </div>
                       <div className="text-[10px] text-gray-600 flex justify-between">
-                        <span>20 Yrs @ {isGHS ? '11.5%' : '6.5%'} • Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
+                        <span>{govTenureYears} Yrs @ {govSchemeRatePct}% · Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
                         <span className="text-emerald-700 font-semibold">Priority Window Active</span>
                       </div>
                     </div>
                   )}
 
+                  {paymentOption === 'full' && fullPaymentPricing.discountUsd > 0 && (
+                    <div className="flex justify-between items-center text-emerald-700 font-semibold text-xs">
+                      <span>{paymentPlansCfg.fullPayment.discountLabel} ({fullPaymentPricing.discountPercent}%):</span>
+                      <span className="font-mono tabular-nums">
+                        -{formatCurrency(fullPaymentPricing.discountUsd, config.currency, { ratesMap: config.exchangeRates })}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="pt-2 border-t border-gray-200 flex justify-between items-center text-sm font-black text-gray-950">
                     <span>Total Turnkey Investment:</span>
-                    <span className="font-mono text-orange-700">
+                    <span className="font-mono text-orange-700 tabular-nums">
                       {formatCurrency(checkoutTotal, config.currency, { ratesMap: config.exchangeRates })}
                     </span>
                   </div>
@@ -1796,8 +1884,10 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                 <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-2xl flex items-start gap-2.5 text-[11px] text-emerald-950">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="leading-relaxed">
-                    <span className="font-bold text-emerald-900">100% Risk-Free Guarantee:</span> Your {formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })}{' '}
-                    reservation deposit locks in priority manufacturing queue placement and is fully refundable anytime prior to factory assembly initiation.
+                    <span className="font-bold text-emerald-900">
+                      {paymentPlansCfg.depositPolicy.refundPolicyBadge}:
+                    </span>{' '}
+                    Reservation deposit ({formatCurrency(reservationFee, config.currency, { ratesMap: config.exchangeRates })}, held {paymentPlansCfg.depositPolicy.slotHoldDays} days) — {paymentPlansCfg.depositPolicy.refundPolicyNotice}
                   </div>
                 </div>
               </div>
@@ -1925,10 +2015,10 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     Funding Pathway
                   </span>
                   <span className="font-bold text-orange-700 block mt-0.5 truncate">
-                    {paymentOption === 'milestone' && 'Milestone Plan (4 Tranches)'}
-                    {paymentOption === 'full' && 'Full Turnkey Invoice'}
-                    {paymentOption === 'bank_mortgage' && `Bank Mortgage (${mortgageBank})`}
-                    {paymentOption === 'gov_scheme' && 'Gov Housing Scheme (NHF)'}
+                    {paymentOption === 'milestone' && `${paymentPlansCfg.plans.milestone.title} (${generatedMilestones.length} Tranches)`}
+                    {paymentOption === 'full' && paymentPlansCfg.plans.full.title}
+                    {paymentOption === 'bank_mortgage' && `${paymentPlansCfg.plans.bank_mortgage.shortLabel} (${selectedBankCfg?.name || mortgageBank})`}
+                    {paymentOption === 'gov_scheme' && (selectedGovScheme?.title || paymentPlansCfg.plans.gov_scheme.title)}
                   </span>
                 </div>
 
@@ -1963,34 +2053,21 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                     </span>
                   </div>
                   <div className="space-y-1.5 text-[11px] font-mono">
-                    <div className="flex justify-between items-center bg-white p-2 rounded-lg border border-orange-100">
-                      <span className="text-gray-700 font-sans font-medium">1. House Build (Separate):</span>
-                      <span className="font-bold text-emerald-700">
-                        {formatCurrency(totalPrice, config.currency, { ratesMap: config.exchangeRates })}{' '}
-                        <span className="text-[9px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">Deposit Paid</span>
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center bg-white p-2 rounded-lg border border-orange-100">
-                      <span className="text-gray-700 font-sans font-medium">2. Ocean Freight:</span>
-                      <span className="font-bold text-gray-900">
-                        {formatCurrency(activeFreightCost, config.currency, { ratesMap: config.exchangeRates })}{' '}
-                        <span className="text-[9px] text-gray-400 font-sans">Post-factory</span>
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center bg-white p-2 rounded-lg border border-orange-100">
-                      <span className="text-gray-700 font-sans font-medium">3. Clearing &amp; Transit:</span>
-                      <span className="font-bold text-gray-900">
-                        {formatCurrency(activeClearingCost, config.currency, { ratesMap: config.exchangeRates })}{' '}
-                        <span className="text-[9px] text-gray-400 font-sans">Port arrival</span>
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center bg-white p-2 rounded-lg border border-orange-100">
-                      <span className="text-gray-700 font-sans font-medium">4. Site Installation:</span>
-                      <span className="font-bold text-gray-900">
-                        {formatCurrency(activeInstallationCost, config.currency, { ratesMap: config.exchangeRates })}{' '}
-                        <span className="text-[9px] text-gray-400 font-sans">On site</span>
-                      </span>
-                    </div>
+                    {generatedMilestones.map((ms, idx) => (
+                      <div key={ms.id} className="flex justify-between items-center bg-white p-2 rounded-lg border border-orange-100">
+                        <span className="text-gray-700 font-sans font-medium truncate pr-2">
+                          {idx + 1}. {ms.title.replace(/^\d+\.\s*/, '')}:
+                        </span>
+                        <span className={`font-bold shrink-0 tabular-nums ${idx === 0 ? 'text-emerald-700' : 'text-gray-900'}`}>
+                          {formatCurrency(ms.amount, config.currency, { ratesMap: config.exchangeRates })}{' '}
+                          {idx === 0 ? (
+                            <span className="text-[9px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">Deposit Paid</span>
+                          ) : (
+                            <span className="text-[9px] text-gray-400 font-sans">{ms.timing}</span>
+                          )}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -2004,21 +2081,21 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <span>Bank Mortgage Pre-Qualification</span>
                     </span>
                     <span className="text-[10px] text-blue-800 font-mono font-bold bg-white px-2 py-0.5 rounded border border-blue-200">
-                      {mortgageBank}
+                      {selectedBankCfg?.name || mortgageBank}
                     </span>
                   </div>
                   <div className="space-y-1 text-[11px] text-gray-700">
                     <div className="flex justify-between bg-white p-2 rounded-lg border border-blue-100">
                       <span className="font-medium">Estimated Monthly Installment:</span>
-                      <span className="font-mono font-bold text-blue-800">~{formatCurrency(bankEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
+                      <span className="font-mono font-bold text-blue-800 tabular-nums">~{formatCurrency(bankEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
                     </div>
                     <div className="flex justify-between bg-white p-2 rounded-lg border border-blue-100 text-[10.5px]">
                       <span>Tenure &amp; Down Payment:</span>
-                      <span className="font-semibold text-gray-900">{mortgageTenure} Years • {mortgageDownPaymentPct}% Down ({formatCurrency(bankDownPaymentAmount, config.currency, { ratesMap: config.exchangeRates })})</span>
+                      <span className="font-semibold text-gray-900 tabular-nums">{mortgageTenure} Years · {mortgageDownPaymentPct}% Down ({formatCurrency(bankDownPaymentAmount, config.currency, { ratesMap: config.exchangeRates })})</span>
                     </div>
                   </div>
                   <p className="text-[10px] text-gray-500 leading-snug">
-                    A 10Apples mortgage coordinator will reach out within 24-48 hours to assemble your income verification documents and liaise directly with {mortgageBank}.
+                    A 10Apples mortgage coordinator will reach out within 24-48 hours to assemble your income verification documents and liaise directly with {selectedBankCfg?.name || mortgageBank}.
                   </p>
                 </div>
               )}
@@ -2032,21 +2109,23 @@ export const ReserveModal: React.FC<ReserveModalProps> = ({
                       <span>National Housing Scheme (NHF) Intake</span>
                     </span>
                     <span className="text-[10px] text-emerald-800 font-bold bg-white px-2 py-0.5 rounded border border-emerald-200">
-                      11.5% Subsidized
+                      {govSchemeRatePct}% Subsidized
                     </span>
                   </div>
                   <div className="space-y-1 text-[11px] text-gray-700">
                     <div className="flex justify-between bg-white p-2 rounded-lg border border-emerald-100">
                       <span className="font-medium">Concessional Monthly Installment:</span>
-                      <span className="font-mono font-bold text-emerald-800">~{formatCurrency(govEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
+                      <span className="font-mono font-bold text-emerald-800 tabular-nums">~{formatCurrency(govEstimatedMonthly, config.currency, { ratesMap: config.exchangeRates })}/mo</span>
                     </div>
-                    <div className="flex justify-between bg-white p-2 rounded-lg border border-emerald-100 text-[10.5px]">
-                      <span>Concessional Benefit:</span>
-                      <span className="font-semibold text-emerald-700">Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo vs commercial rates</span>
-                    </div>
+                    {paymentPlansCfg.govScheme.showSavingsComparison && (
+                      <div className="flex justify-between bg-white p-2 rounded-lg border border-emerald-100 text-[10.5px]">
+                        <span>Concessional Benefit:</span>
+                        <span className="font-semibold text-emerald-700 tabular-nums">Saves ~{formatCurrency(monthlySubsidySavings, config.currency, { ratesMap: config.exchangeRates })}/mo vs commercial rates</span>
+                      </div>
+                    )}
                   </div>
                   <p className="text-[10px] text-gray-500 leading-snug">
-                    Your reservation has been registered for the public sector / NHF subsidy window. Our housing liaison will verify your civil service / SSNIT contributor credentials.
+                    Your reservation has been registered for {selectedGovScheme?.title || 'the public sector / NHF subsidy window'}. Our housing liaison will verify your eligibility credentials.
                   </p>
                 </div>
               )}
