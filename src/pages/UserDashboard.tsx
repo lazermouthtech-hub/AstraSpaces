@@ -516,7 +516,7 @@ export default function UserDashboard() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-gray-900 flex flex-col font-sans selection:bg-orange-500 selection:text-white">
       {/* Top Brand Navigation Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-200 px-4 sm:px-6 lg:px-8 py-3.5 transition-all shadow-2xs">
+      <header className="sticky top-0 z-40 bg-white border-b border-gray-200 px-4 sm:px-6 lg:px-8 py-3.5 transition-all shadow-2xs">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 sm:gap-6">
             <Link to="/" className="flex items-center gap-2 hover:opacity-90 transition-opacity" title="Return to Home">
@@ -1103,13 +1103,13 @@ export default function UserDashboard() {
 
                             {/* Badges on top */}
                             <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 items-center">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border shadow-2xs backdrop-blur-md ${sInfo.bg} ${sInfo.text}`}>
+                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border shadow-2xs ${sInfo.bg} ${sInfo.text}`}>
                                 {sInfo.label}
                               </span>
                             </div>
 
                             <div className="absolute top-3 right-3">
-                              <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-black/70 text-white backdrop-blur-md border border-white/20">
+                              <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-black/80 text-white border border-white/20">
                                 {model.leadTime || '10-12 Weeks'}
                               </span>
                             </div>
@@ -1120,7 +1120,7 @@ export default function UserDashboard() {
                                 <span>•</span>
                                 <span>{model.areaM2} m²</span>
                               </div>
-                              <div className="text-[11px] font-semibold bg-white/20 backdrop-blur-md px-2 py-0.5 rounded-md border border-white/20">
+                              <div className="text-[11px] font-semibold bg-black/60 px-2 py-0.5 rounded-md border border-white/20">
                                 {model.bedrooms} Bed • {model.bathrooms} Bath
                               </div>
                             </div>

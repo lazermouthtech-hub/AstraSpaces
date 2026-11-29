@@ -2,6 +2,22 @@ import * as THREE from 'three';
 import { CustomizationState, LightingMode, ModelSpecification, FloorPlanId } from '../../types';
 import { MaterialLibrary } from './materials';
 
+const MODEL_BUILDER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+
+function getCachedModelBuilderTexture(
+  key: string,
+  createFn: () => THREE.CanvasTexture | null
+): THREE.CanvasTexture | null {
+  const cached = MODEL_BUILDER_TEX_CACHE.get(key);
+  if (cached) return cached;
+  const tex = createFn();
+  if (tex) {
+    tex.userData.__cachedProcedural = true;
+    MODEL_BUILDER_TEX_CACHE.set(key, tex);
+  }
+  return tex;
+}
+
 export interface BuiltHomeModel {
   rootGroup: THREE.Group;
   roofGroup: THREE.Group;
@@ -3681,11 +3697,11 @@ export function buildHomeModel(
                   new THREE.BoxGeometry(0.012, leafHeight - 0.14, leafLength - 0.11),
                   new THREE.MeshPhysicalMaterial({
                     color: 0xe2e8f0,
-                    roughness: 0.45,
+                    roughness: 0.42,
                     metalness: 0.05,
-                    transmission: 0.45,
+                    clearcoat: 0.65,
                     transparent: true,
-                    opacity: 0.85,
+                    opacity: 0.68,
                   })
                 );
                 frostedPane.position.set(0, -0.01, leafLength / 2);
@@ -3911,44 +3927,48 @@ export function buildHomeModel(
       // Helper: Procedural Veined Quartz Countertop Texture (Calacatta White with Soft Grey Mineral Veins)
       const createQuartzCounterMaterial = () => {
         if (typeof document === 'undefined') return materials.countertopMaterial;
-        const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 256;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return materials.countertopMaterial;
+        const tex = getCachedModelBuilderTexture('quartz-counter', () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 256;
+          canvas.height = 256;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
 
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(0, 0, 256, 256);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, 256, 256);
 
-        // Subtle organic quartz mineral veins
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-        ctx.lineCap = 'round';
-        for (let i = 0; i < 8; i++) {
-          ctx.lineWidth = 1.2 + (i % 3) * 0.9;
-          ctx.beginPath();
-          let x = (i * 37) % 256;
-          let y = 0;
-          ctx.moveTo(x, y);
-          for (let step = 1; step <= 6; step++) {
-            x += Math.sin(step * 1.4 + i) * 26;
-            y = step * 44;
-            ctx.lineTo(x, y);
+          // Subtle organic quartz mineral veins
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+          ctx.lineCap = 'round';
+          for (let i = 0; i < 8; i++) {
+            ctx.lineWidth = 1.2 + (i % 3) * 0.9;
+            ctx.beginPath();
+            let x = (i * 37) % 256;
+            let y = 0;
+            ctx.moveTo(x, y);
+            for (let step = 1; step <= 6; step++) {
+              x += Math.sin(step * 1.4 + i) * 26;
+              y = step * 44;
+              ctx.lineTo(x, y);
+            }
+            ctx.stroke();
           }
-          ctx.stroke();
-        }
-        // Fine crystalline mineral flecks
-        ctx.fillStyle = 'rgba(100, 116, 139, 0.12)';
-        for (let f = 0; f < 65; f++) {
-          const fx = (f * 73) % 256;
-          const fy = (f * 139) % 256;
-          ctx.fillRect(fx, fy, 1.5, 1.5);
-        }
+          // Fine crystalline mineral flecks
+          ctx.fillStyle = 'rgba(100, 116, 139, 0.12)';
+          for (let f = 0; f < 65; f++) {
+            const fx = (f * 73) % 256;
+            const fy = (f * 139) % 256;
+            ctx.fillRect(fx, fy, 1.5, 1.5);
+          }
 
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(2, 2);
-        tex.colorSpace = THREE.SRGBColorSpace;
+          const created = new THREE.CanvasTexture(canvas);
+          created.wrapS = THREE.RepeatWrapping;
+          created.wrapT = THREE.RepeatWrapping;
+          created.repeat.set(2, 2);
+          created.colorSpace = THREE.SRGBColorSpace;
+          return created;
+        });
+        if (!tex) return materials.countertopMaterial;
 
         return new THREE.MeshStandardMaterial({
           map: tex,
@@ -5199,68 +5219,72 @@ export function buildHomeModel(
         // ===================================================================
         const createBathTileMaterial = (isWetFeature = false) => {
           if (typeof document === 'undefined') return materials.countertopMaterial;
-          const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return materials.countertopMaterial;
+          const tex = getCachedModelBuilderTexture(isWetFeature ? 'bath-tile-wet' : 'bath-tile-floor', () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
 
-          // Warm architectural honed porcelain / limestone base
-          ctx.fillStyle = isWetFeature ? '#e5e9ef' : '#eff2f5';
-          ctx.fillRect(0, 0, 256, 256);
+            // Warm architectural honed porcelain / limestone base
+            ctx.fillStyle = isWetFeature ? '#e5e9ef' : '#eff2f5';
+            ctx.fillRect(0, 0, 256, 256);
 
-          // Soft stone mineral clouding & speckles
-          for (let i = 0; i < 420; i++) {
-            const sx = (i * 53) % 256;
-            const sy = (i * 97) % 256;
-            ctx.fillStyle = i % 3 === 0 ? 'rgba(148, 163, 184, 0.12)' : 'rgba(255, 255, 255, 0.22)';
-            ctx.fillRect(sx, sy, 4, 2);
-          }
+            // Soft stone mineral clouding & speckles
+            for (let i = 0; i < 420; i++) {
+              const sx = (i * 53) % 256;
+              const sy = (i * 97) % 256;
+              ctx.fillStyle = i % 3 === 0 ? 'rgba(148, 163, 184, 0.12)' : 'rgba(255, 255, 255, 0.22)';
+              ctx.fillRect(sx, sy, 4, 2);
+            }
 
-          // Subtle diagonal marble veining
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-          ctx.lineWidth = 1.4;
-          for (let v = 0; v < 4; v++) {
-            ctx.beginPath();
-            ctx.moveTo(0, (v * 64 + 18) % 256);
-            ctx.bezierCurveTo(85, (v * 64 + 40) % 256, 170, (v * 64 + 5) % 256, 256, (v * 64 + 34) % 256);
-            ctx.stroke();
-          }
-
-          // Crisp architectural tile grout grid
-          ctx.strokeStyle = isWetFeature ? 'rgba(100, 116, 139, 0.34)' : 'rgba(148, 163, 184, 0.36)';
-          ctx.lineWidth = 2;
-          if (isWetFeature) {
-            for (let y = 0; y <= 256; y += 64) {
+            // Subtle diagonal marble veining
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+            ctx.lineWidth = 1.4;
+            for (let v = 0; v < 4; v++) {
               ctx.beginPath();
-              ctx.moveTo(0, y);
-              ctx.lineTo(256, y);
+              ctx.moveTo(0, (v * 64 + 18) % 256);
+              ctx.bezierCurveTo(85, (v * 64 + 40) % 256, 170, (v * 64 + 5) % 256, 256, (v * 64 + 34) % 256);
               ctx.stroke();
             }
-            for (let x = 0; x <= 256; x += 128) {
-              ctx.beginPath();
-              ctx.moveTo(x, 0);
-              ctx.lineTo(x, 256);
-              ctx.stroke();
-            }
-          } else {
-            for (let g = 0; g <= 256; g += 128) {
-              ctx.beginPath();
-              ctx.moveTo(g, 0);
-              ctx.lineTo(g, 256);
-              ctx.stroke();
-              ctx.beginPath();
-              ctx.moveTo(0, g);
-              ctx.lineTo(256, g);
-              ctx.stroke();
-            }
-          }
 
-          const tex = new THREE.CanvasTexture(canvas);
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(isWetFeature ? 2 : 3, isWetFeature ? 3 : 2);
-          tex.colorSpace = THREE.SRGBColorSpace;
+            // Crisp architectural tile grout grid
+            ctx.strokeStyle = isWetFeature ? 'rgba(100, 116, 139, 0.34)' : 'rgba(148, 163, 184, 0.36)';
+            ctx.lineWidth = 2;
+            if (isWetFeature) {
+              for (let y = 0; y <= 256; y += 64) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(256, y);
+                ctx.stroke();
+              }
+              for (let x = 0; x <= 256; x += 128) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, 256);
+                ctx.stroke();
+              }
+            } else {
+              for (let g = 0; g <= 256; g += 128) {
+                ctx.beginPath();
+                ctx.moveTo(g, 0);
+                ctx.lineTo(g, 256);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, g);
+                ctx.lineTo(256, g);
+                ctx.stroke();
+              }
+            }
+
+            const created = new THREE.CanvasTexture(canvas);
+            created.wrapS = THREE.RepeatWrapping;
+            created.wrapT = THREE.RepeatWrapping;
+            created.repeat.set(isWetFeature ? 2 : 3, isWetFeature ? 3 : 2);
+            created.colorSpace = THREE.SRGBColorSpace;
+            return created;
+          });
+          if (!tex) return materials.countertopMaterial;
 
           return new THREE.MeshStandardMaterial({
             map: tex,
@@ -5272,24 +5296,28 @@ export function buildHomeModel(
 
         const createShowerSlateMaterial = () => {
           if (typeof document === 'undefined') return materials.chassisMaterial;
-          const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return materials.chassisMaterial;
+          const tex = getCachedModelBuilderTexture('shower-slate', () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
 
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(0, 0, 256, 256);
-          for (let i = 0; i < 650; i++) {
-            const x = (i * 61) % 256;
-            const y = (i * 113) % 256;
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.28)';
-            ctx.fillRect(x, y, 2, 2);
-          }
-          const tex = new THREE.CanvasTexture(canvas);
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.RepeatWrapping;
-          tex.colorSpace = THREE.SRGBColorSpace;
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 650; i++) {
+              const x = (i * 61) % 256;
+              const y = (i * 113) % 256;
+              ctx.fillStyle = i % 2 === 0 ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.28)';
+              ctx.fillRect(x, y, 2, 2);
+            }
+            const created = new THREE.CanvasTexture(canvas);
+            created.wrapS = THREE.RepeatWrapping;
+            created.wrapT = THREE.RepeatWrapping;
+            created.colorSpace = THREE.SRGBColorSpace;
+            return created;
+          });
+          if (!tex) return materials.chassisMaterial;
           return new THREE.MeshStandardMaterial({
             map: tex,
             color: 0xffffff,
@@ -5300,40 +5328,44 @@ export function buildHomeModel(
 
         const createSilverMirrorMaterial = () => {
           if (typeof document === 'undefined') return materials.metalTrimMaterial;
-          const canvas = document.createElement('canvas');
-          canvas.width = 256;
-          canvas.height = 256;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return materials.metalTrimMaterial;
+          const tex = getCachedModelBuilderTexture('silver-mirror', () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
 
-          // Bright silvered architectural reflection gradient with soft diagonal studio glint
-          const grad = ctx.createLinearGradient(0, 0, 256, 256);
-          grad.addColorStop(0.0, '#cbd5e1');
-          grad.addColorStop(0.28, '#e2e8f0');
-          grad.addColorStop(0.44, '#f8fafc');
-          grad.addColorStop(0.54, '#e2e8f0');
-          grad.addColorStop(0.78, '#cbd5e1');
-          grad.addColorStop(1.0, '#94a3b8');
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, 256, 256);
+            // Bright silvered architectural reflection gradient with soft diagonal studio glint
+            const grad = ctx.createLinearGradient(0, 0, 256, 256);
+            grad.addColorStop(0.0, '#cbd5e1');
+            grad.addColorStop(0.28, '#e2e8f0');
+            grad.addColorStop(0.44, '#f8fafc');
+            grad.addColorStop(0.54, '#e2e8f0');
+            grad.addColorStop(0.78, '#cbd5e1');
+            grad.addColorStop(1.0, '#94a3b8');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
 
-          // Crisp architectural highlight bands
-          ctx.save();
-          ctx.translate(128, 128);
-          ctx.rotate(-0.45);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-          ctx.fillRect(-180, -34, 360, 28);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-          ctx.fillRect(-180, 12, 360, 12);
-          ctx.restore();
+            // Crisp architectural highlight bands
+            ctx.save();
+            ctx.translate(128, 128);
+            ctx.rotate(-0.45);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+            ctx.fillRect(-180, -34, 360, 28);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.fillRect(-180, 12, 360, 12);
+            ctx.restore();
 
-          // Subtle inner perimeter anti-fog frame hint
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(10, 10, 236, 236);
+            // Subtle inner perimeter anti-fog frame hint
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(10, 10, 236, 236);
 
-          const tex = new THREE.CanvasTexture(canvas);
-          tex.colorSpace = THREE.SRGBColorSpace;
+            const created = new THREE.CanvasTexture(canvas);
+            created.colorSpace = THREE.SRGBColorSpace;
+            return created;
+          });
+          if (!tex) return materials.metalTrimMaterial;
           return new THREE.MeshPhysicalMaterial({
             map: tex,
             color: 0xffffff,
@@ -5568,11 +5600,11 @@ export function buildHomeModel(
               : 0xe2e8f0;
           const glassMat = new THREE.MeshPhysicalMaterial({
             color: glassTint,
-            roughness: bathDoorStyle === 'bath-titanium-magnesium-alloy' ? 0.2 : 0.45,
+            roughness: bathDoorStyle === 'bath-titanium-magnesium-alloy' ? 0.2 : 0.42,
             metalness: 0.05,
-            transmission: bathDoorStyle === 'bath-pdlc-smart-privacy' ? 0.35 : 0.45,
+            clearcoat: 0.6,
             transparent: true,
-            opacity: bathDoorStyle === 'bath-pdlc-smart-privacy' ? 0.9 : 0.85,
+            opacity: bathDoorStyle === 'bath-pdlc-smart-privacy' ? 0.78 : 0.64,
           });
           const glassPane = new THREE.Mesh(
             new THREE.BoxGeometry(doorLeafW - frameW * 2, doorLeafH - frameW * 2, 0.014),
@@ -7475,10 +7507,10 @@ export function buildHomeModel(
               podBathStyle === 'bath-titanium-magnesium-alloy'
             ? new THREE.MeshPhysicalMaterial({
                 color: podBathStyle === 'bath-titanium-magnesium-alloy' ? 0x475569 : 0xdbeafe,
-                roughness: 0.4,
-                transmission: 0.4,
+                roughness: 0.36,
+                clearcoat: 0.6,
                 transparent: true,
-                opacity: 0.85,
+                opacity: 0.66,
               })
             : new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
         const doorLeaf = new THREE.Mesh(

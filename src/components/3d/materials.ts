@@ -1,12 +1,28 @@
 import * as THREE from 'three';
 import { CustomizationState, LightingMode } from '../../types';
 
-// Procedural procedural canvas textures for crisp realism without heavy image downloads
+// Module-level cache for procedural CanvasTextures so model/finish/lighting switches do not regenerate bitmaps
+const PROCEDURAL_TEXTURE_CACHE = new Map<string, THREE.CanvasTexture>();
+
+function getCachedProceduralTexture(
+  key: string,
+  factory: () => THREE.CanvasTexture
+): THREE.CanvasTexture {
+  const existing = PROCEDURAL_TEXTURE_CACHE.get(key);
+  if (existing) return existing;
+  const created = factory();
+  created.userData.__cachedProcedural = true;
+  PROCEDURAL_TEXTURE_CACHE.set(key, created);
+  return created;
+}
+
+// Procedural canvas textures for crisp realism without heavy image downloads
 export function createMgoPvcTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('mgo-pvc', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // 18mm fireproof glass-magnesium core topped with 2mm industrial PVC wear layer
     ctx.fillStyle = '#b0b8c4'; // Industrial composite base
@@ -33,13 +49,15 @@ export function createMgoPvcTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 8);
   return texture;
+  });
 }
 
 export function createBambooPlywoodTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('bamboo-plywood', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // 18mm high-density strand-woven bamboo plywood with 2mm PVC top layer
     ctx.fillStyle = '#d4a373'; // Warm natural bamboo amber
@@ -76,13 +94,15 @@ export function createBambooPlywoodTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(3, 8);
   return texture;
+  });
 }
 
 export function createBambooWoodFiberWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('bamboo-wood-fiber', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // 75mm bamboo-wood-fiber composite insulation board
     ctx.fillStyle = '#f3f4f6'; // Clean architectural board finish
@@ -119,13 +139,15 @@ export function createBambooWoodFiberWallTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 2);
   return texture;
+  });
 }
 
 export function createWhiteInteriorWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('white-interior-wall', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // Pure clean architectural white interior finish
     ctx.fillStyle = '#ffffff';
@@ -154,13 +176,15 @@ export function createWhiteInteriorWallTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 2);
   return texture;
+  });
 }
 
 export function createBambooGrapheneWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('bamboo-graphene-wall', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // 50mm bamboo wood fiber graphene insulation integrated board
     ctx.fillStyle = '#f8fafc'; // Architectural graphene-enhanced off-white
@@ -204,13 +228,15 @@ export function createBambooGrapheneWallTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 2);
   return texture;
+  });
 }
 
 export function createGalvanizedSteelTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('galvanized-steel', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // Q235 hot-dip galvanized steel with distinctive crystalline zinc spangle
     ctx.fillStyle = '#3f4b5b';
@@ -241,13 +267,15 @@ export function createGalvanizedSteelTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 2);
   return texture;
+  });
 }
 
 export function createProceduralPlankTexture(colorHex: string, grainDarkHex: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture(`plank:${colorHex}:${grainDarkHex}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = colorHex;
     ctx.fillRect(0, 0, 512, 512);
@@ -267,6 +295,7 @@ export function createProceduralPlankTexture(colorHex: string, grainDarkHex: str
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 4);
   return texture;
+  });
 }
 
 export function createProceduralFabricTexture(
@@ -274,10 +303,11 @@ export function createProceduralFabricTexture(
   threadHex: string,
   darkThreadHex: string
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture(`fabric:${baseHex}:${threadHex}:${darkThreadHex}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 512, 512);
@@ -304,6 +334,7 @@ export function createProceduralFabricTexture(
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(8, 8);
   return texture;
+  });
 }
 
 export function createProceduralMetalTexture(
@@ -311,10 +342,11 @@ export function createProceduralMetalTexture(
   streakHex: string,
   isSand = false
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture(`metal:${baseHex}:${streakHex}:${isSand ? 1 : 0}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 512, 512);
@@ -344,6 +376,7 @@ export function createProceduralMetalTexture(
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(4, 4);
   return texture;
+  });
 }
 
 export function createProceduralMarbleTexture(
@@ -352,10 +385,11 @@ export function createProceduralMarbleTexture(
   accentVeinHex: string,
   isSlate = false
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture(`marble:${baseHex}:${veinHex}:${accentVeinHex}:${isSlate ? 1 : 0}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 1024, 1024);
@@ -412,6 +446,7 @@ export function createProceduralMarbleTexture(
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 2);
   return texture;
+  });
 }
 
 export function createProceduralWaterRippleTexture(
@@ -419,10 +454,11 @@ export function createProceduralWaterRippleTexture(
   crestHex: string,
   troughHex: string
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture(`ripple:${baseHex}:${crestHex}:${troughHex}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 512, 512);
@@ -460,13 +496,15 @@ export function createProceduralWaterRippleTexture(
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(3, 3);
   return texture;
+  });
 }
 
 export function createCompositeWoodTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('composite-wood', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // High-grade waterproof composite wood flooring (Warm honey oak / Scandinavian wenge)
     ctx.fillStyle = '#a67c52';
@@ -514,13 +552,15 @@ export function createCompositeWoodTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(3, 6);
   return texture;
+  });
 }
 
 export function createCarvedRibbedNormalTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('carved-ribbed-normal', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#8080ff'; // flat normal base
     ctx.fillRect(0, 0, 128, 128);
@@ -536,13 +576,15 @@ export function createCarvedRibbedNormalTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 8);
   return texture;
+  });
 }
 
 export function createSovietPineWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-soviet-pine', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#c88a4a';
     ctx.fillRect(0, 0, 512, 512);
@@ -577,13 +619,15 @@ export function createSovietPineWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
   return tex;
+  });
 }
 
 export function createRedChickenWingWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-red-chicken-wing', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#782b1d';
     ctx.fillRect(0, 0, 512, 512);
@@ -624,13 +668,15 @@ export function createRedChickenWingWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
   return tex;
+  });
 }
 
 export function createDarkGreyWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-dark-grey', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#2d323b';
     ctx.fillRect(0, 0, 512, 512);
@@ -653,13 +699,15 @@ export function createDarkGreyWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+  });
 }
 
 export function createWhiteWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-white', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, 512, 512);
@@ -682,13 +730,15 @@ export function createWhiteWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+  });
 }
 
 export function createHeTianJadeWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-he-tian-jade', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#c5d8d6';
     ctx.fillRect(0, 0, 512, 512);
@@ -724,13 +774,15 @@ export function createHeTianJadeWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+  });
 }
 
 export function createDigitalCamoWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-digital-camo', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     const colors = ['#8c8466', '#5b6345', '#353c29', '#c4baa0', '#746d52'];
     ctx.fillStyle = colors[0];
@@ -754,13 +806,15 @@ export function createDigitalCamoWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 3);
   return tex;
+  });
 }
 
 export function createOrangeYellowWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-orange-yellow', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#ea580c';
     ctx.fillRect(0, 0, 512, 512);
@@ -785,13 +839,15 @@ export function createOrangeYellowWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 3);
   return tex;
+  });
 }
 
 export function createWhiteBrickWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-white-brick', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, 0, 512, 512);
@@ -825,13 +881,15 @@ export function createWhiteBrickWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
   return tex;
+  });
 }
 
 export function createSilverGrayWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-silver-gray', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#9ca3af';
     ctx.fillRect(0, 0, 512, 512);
@@ -854,13 +912,15 @@ export function createSilverGrayWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+  });
 }
 
 export function createDarkGrayCultureStoneWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-dark-gray-culture-stone', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(0, 0, 512, 512);
@@ -890,13 +950,15 @@ export function createDarkGrayCultureStoneWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createBeigeWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-beige', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#e2ceb1';
     ctx.fillRect(0, 0, 512, 512);
@@ -919,13 +981,15 @@ export function createBeigeWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+  });
 }
 
 export function createSpottedMarbleWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-spotted-marble', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#dce1e7';
     ctx.fillRect(0, 0, 512, 512);
@@ -946,6 +1010,7 @@ export function createSpottedMarbleWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 // =========================================================================
@@ -953,10 +1018,11 @@ export function createSpottedMarbleWallTexture(): THREE.CanvasTexture {
 // =========================================================================
 
 export function createWengeWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-wenge', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#421d12';
     ctx.fillRect(0, 0, 512, 512);
@@ -990,13 +1056,15 @@ export function createWengeWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
   return tex;
+  });
 }
 
 export function createBigEyeWoodWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-big-eye-wood', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#c68a4c';
     ctx.fillRect(0, 0, 512, 512);
@@ -1053,13 +1121,15 @@ export function createBigEyeWoodWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
   return tex;
+  });
 }
 
 export function createAncientWallGreyTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-ancient-grey', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#6b7075';
     ctx.fillRect(0, 0, 512, 512);
@@ -1083,13 +1153,15 @@ export function createAncientWallGreyTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
   return tex;
+  });
 }
 
 export function createAngelWhiteWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-angel-white', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, 512, 512);
@@ -1116,13 +1188,15 @@ export function createAngelWhiteWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
   return tex;
+  });
 }
 
 export function createDesertYellowWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-desert-yellow', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#d9a74a';
     ctx.fillRect(0, 0, 512, 512);
@@ -1145,13 +1219,15 @@ export function createDesertYellowWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
   return tex;
+  });
 }
 
 export function createMultiColorBrickTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-multi-color-brick', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#dedad4';
     ctx.fillRect(0, 0, 512, 512);
@@ -1181,13 +1257,15 @@ export function createMultiColorBrickTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createGrassGreenWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-grass-green', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#58933b';
     ctx.fillRect(0, 0, 512, 512);
@@ -1213,13 +1291,15 @@ export function createGrassGreenWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createPineKnotWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-pine-knot', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#93452c';
     ctx.fillRect(0, 0, 512, 512);
@@ -1263,13 +1343,15 @@ export function createPineKnotWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 2);
   return tex;
+  });
 }
 
 export function createCultureStoneWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-culture-stone', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#2d2621';
     ctx.fillRect(0, 0, 512, 512);
@@ -1300,13 +1382,15 @@ export function createCultureStoneWallTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createGoldenBuffBrickTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-golden-buff-brick', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#ded2ba';
     ctx.fillRect(0, 0, 512, 512);
@@ -1335,13 +1419,15 @@ export function createGoldenBuffBrickTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createClassicRedBrickTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-classic-red-brick', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#d1cecb';
     ctx.fillRect(0, 0, 512, 512);
@@ -1370,13 +1456,15 @@ export function createClassicRedBrickTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createAntiqueBlueBrickTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('wall-antique-blue-brick', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#b8c0c8';
     ctx.fillRect(0, 0, 512, 512);
@@ -1405,13 +1493,15 @@ export function createAntiqueBlueBrickTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
   return tex;
+  });
 }
 
 export function createSolarGridTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('solar-grid', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // 1. Deep Midnight Obsidian Anti-Reflective Silicon Base
     ctx.fillStyle = '#060d19';
@@ -1536,15 +1626,17 @@ export function createSolarGridTexture(): THREE.CanvasTexture {
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 8;
+  texture.anisotropy = 4;
   return texture;
+  });
 }
 
 export function createDarkRoofTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('dark-roof', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     // Deep dark architectural charcoal / slate weatherproof roof base
     ctx.fillStyle = '#1e232b';
@@ -1586,13 +1678,15 @@ export function createDarkRoofTexture(): THREE.CanvasTexture {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   return texture;
+  });
 }
 
 export function createAcCoilFinsTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('ac-coil-fins', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(0, 0, 512, 512);
@@ -1617,13 +1711,15 @@ export function createAcCoilFinsTexture(): THREE.CanvasTexture {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 2);
   return texture;
+  });
 }
 
 export function createAcBrandBadgeTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+  return getCachedProceduralTexture('ac-brand-badge', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, 256, 64);
@@ -1648,6 +1744,7 @@ export function createAcBrandBadgeTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+  });
 }
 
 export interface MaterialLibrary {
@@ -2205,7 +2302,7 @@ export function createMaterialLibrary(
   let intWallRoughness = 0.55;
   let intWallMetalness = 0.05;
   let intWallClearcoat = 0;
-  let intWallMap: THREE.Texture | null = createBambooWoodFiberWallTexture();
+  let intWallMap: THREE.Texture | null = null;
   let intWallBumpMap: THREE.Texture | null = null;
   let intWallBumpScale = 0.03;
 

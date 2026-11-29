@@ -172,7 +172,12 @@ function disposeMaterialLibrary(materials: MaterialLibrary) {
     const mat = entry as THREE.Material | undefined;
     if (!mat || typeof mat.dispose !== 'function') return;
     Object.values(mat).forEach((val) => {
-      if (val && (val as THREE.Texture).isTexture && !disposedTextures.has(val as THREE.Texture)) {
+      if (
+        val &&
+        (val as THREE.Texture).isTexture &&
+        !(val as THREE.Texture).userData?.__cachedProcedural &&
+        !disposedTextures.has(val as THREE.Texture)
+      ) {
         disposedTextures.add(val as THREE.Texture);
         (val as THREE.Texture).dispose();
       }
@@ -196,20 +201,96 @@ function isDescendantOf(obj: THREE.Object3D, ancestor: THREE.Object3D): boolean 
   return false;
 }
 
-function createMergedXrayGroup(
-  geometries: THREE.BufferGeometry[],
-  edgeMat: THREE.LineBasicMaterial
-): THREE.Group {
-  const group = new THREE.Group();
-  if (geometries.length === 0) return group;
-  const merged = mergeGeometries(geometries, false);
-  geometries.forEach((g) => g.dispose());
-  if (merged) {
-    const lines = new THREE.LineSegments(merged, edgeMat);
-    lines.frustumCulled = false;
-    group.add(lines);
+
+function mergeStaticHouseMeshes(built: BuiltHomeModel) {
+  built.rootGroup.position.set(0, 0, 0);
+  built.roofGroup.position.set(0, 0, 0);
+  built.solarGroup.position.set(0, 0, 0);
+  built.frontWallGroup.position.set(0, 0, 0);
+  built.rootGroup.updateMatrixWorld(true);
+
+  interface MergeBucket {
+    material: THREE.Material;
+    renderOrder: number;
+    meshes: THREE.Mesh[];
+    geos: THREE.BufferGeometry[];
   }
-  return group;
+  const buckets = new Map<string, MergeBucket>();
+
+  built.rootGroup.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (
+      !mesh.isMesh ||
+      (mesh as any).isInstancedMesh ||
+      (mesh as any).isSkinnedMesh ||
+      !mesh.visible ||
+      !mesh.geometry?.attributes?.position ||
+      !mesh.material ||
+      Array.isArray(mesh.material)
+    ) {
+      return;
+    }
+    if (
+      isDescendantOf(mesh, built.roofGroup) ||
+      isDescendantOf(mesh, built.solarGroup) ||
+      isDescendantOf(mesh, built.frontWallGroup)
+    ) {
+      return;
+    }
+    let parent: THREE.Object3D | null = mesh.parent;
+    while (parent && parent !== built.rootGroup) {
+      if (!parent.visible) return;
+      parent = parent.parent;
+    }
+
+    const cloned = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    cloned.morphAttributes = {};
+    cloned.applyMatrix4(mesh.matrixWorld);
+    const attrKey = Object.keys(cloned.attributes)
+      .sort()
+      .map((k) => `${k}:${cloned.attributes[k].itemSize}`)
+      .join(',');
+    const key = `${mesh.material.uuid}|${mesh.renderOrder}|${attrKey}`;
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        material: mesh.material,
+        renderOrder: mesh.renderOrder,
+        meshes: [],
+        geos: [],
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.meshes.push(mesh);
+    bucket.geos.push(cloned);
+  });
+
+  const mergedGroup = new THREE.Group();
+  mergedGroup.name = 'ExplorerMergedStaticGroup';
+
+  buckets.forEach((bucket) => {
+    if (bucket.meshes.length < 2) {
+      bucket.geos.forEach((g) => g.dispose());
+      return;
+    }
+    const mergedGeo = mergeGeometries(bucket.geos, false);
+    bucket.geos.forEach((g) => g.dispose());
+    if (!mergedGeo) return;
+
+    const mergedMesh = new THREE.Mesh(mergedGeo, bucket.material);
+    mergedMesh.renderOrder = bucket.renderOrder;
+    mergedGroup.add(mergedMesh);
+
+    bucket.meshes.forEach((m) => {
+      m.parent?.remove(m);
+      m.geometry.dispose();
+    });
+  });
+
+  if (mergedGroup.children.length > 0) {
+    built.rootGroup.add(mergedGroup);
+  }
 }
 
 // Pre-allocated scratch math for exact aerial Box3 camera fitting (zero per-frame heap churn)
@@ -219,7 +300,7 @@ const _aeCenter = new THREE.Vector3();
 const _aeSize = new THREE.Vector3();
 const _aeCorner = new THREE.Vector3();
 const _aeRel = new THREE.Vector3();
-const _aeViewDir = new THREE.Vector3(0, 0.985, 0.174).normalize();
+const _aeViewDir = new THREE.Vector3(0, 0.94, 0.34).normalize();
 const _aeWorldUp = new THREE.Vector3(0, 1, 0);
 const _aeRight = new THREE.Vector3().crossVectors(_aeWorldUp, _aeViewDir).normalize();
 const _aeUp = new THREE.Vector3().crossVectors(_aeViewDir, _aeRight).normalize();
@@ -298,7 +379,7 @@ interface HouseElementExplorerWebGLProps {
   onJumpToSection?: (sectionId: string) => void;
 }
 
-export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps> = ({
+export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps> = React.memo(({
   config,
   publicModels,
   onSelectElement,
@@ -446,6 +527,10 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
   const xrayEnabledRef = useRef<boolean>(false);
   const requestRenderRef = useRef<() => void>(() => {});
   const isSoftwareGlRef = useRef<boolean>(false);
+  const modelStateRef = useRef<CustomizationState>(modelState);
+  modelStateRef.current = modelState;
+  const activeModelSpecRef = useRef<any>(activeModelSpec);
+  activeModelSpecRef.current = activeModelSpec;
 
   // Ensure selectedModelId stays synced with visible explorer models
   useEffect(() => {
@@ -488,8 +573,35 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     requestRenderRef.current();
   }, [selectedModelId]);
 
-  // Initialize Three.js WebGL stage once on mount
+  const [shouldInitWebGL, setShouldInitWebGL] = useState<boolean>(false);
+
+  // Only initialize this WebGL context when the section approaches the viewport
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container || shouldInitWebGL) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 450) {
+      setShouldInitWebGL(true);
+      setCanBuildModel(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldInitWebGL(true);
+          setCanBuildModel(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '450px 0px', threshold: 0.01 }
+    );
+    io.observe(container);
+    return () => io.disconnect();
+  }, [shouldInitWebGL]);
+
+  // Initialize Three.js WebGL stage once when near viewport
+  useEffect(() => {
+    if (!shouldInitWebGL) return;
     const container = containerRef.current;
     const mountEl = mountRef.current;
     if (!container || !mountEl) return;
@@ -515,12 +627,13 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = false;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     mountEl.innerHTML = '';
     mountEl.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -536,20 +649,22 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.8, 90);
-    camera.position.set(0, 12.5, 2.2);
+    camera.position.set(0, 12.5, 3.2);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.22;
+    controls.rotateSpeed = 1.35;
+    controls.panSpeed = 1.25;
     controls.enableRotate = true;
     controls.enablePan = true;
     controls.screenSpacePanning = true;
     controls.enableZoom = false; // Keep vertical page scroll frictionless
     controls.minDistance = 4.5;
     controls.maxDistance = 32;
-    controls.minPolarAngle = 0.04;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minPolarAngle = 0.08;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.target.set(0, 0.65, 0);
     controls.update();
     controlsRef.current = controls;
@@ -569,6 +684,7 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     // Coalesced On-Demand Render Loop gated by IntersectionObserver
     let isDisposed = false;
     let isInView = false;
+    let isDragging = false;
     let rafPending = false;
     let timerId = 0;
     let lastTime = performance.now();
@@ -579,7 +695,7 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
       if (isSoftwareGl) {
         const gl = renderer.getContext() as WebGL2RenderingContext;
         if (!gl || typeof gl.fenceSync !== 'function') {
-          timerId = window.setTimeout(tick, 60);
+          timerId = window.setTimeout(tick, isDragging ? 0 : 16);
         } else {
           const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
           gl.flush();
@@ -591,13 +707,13 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
             }
             const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
             if (state === gl.UNSIGNALED) {
-              timerId = window.setTimeout(poll, 5);
+              timerId = window.setTimeout(poll, 4);
             } else {
               if (sync) gl.deleteSync(sync);
-              timerId = window.setTimeout(tick, 32);
+              timerId = window.setTimeout(tick, isDragging ? 0 : 16);
             }
           };
-          timerId = window.setTimeout(poll, 4);
+          timerId = window.setTimeout(poll, 2);
         }
       } else {
         timerId = requestAnimationFrame(tick);
@@ -689,13 +805,19 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     };
 
     const handleControlStart = () => {
+      isDragging = true;
       targetsRef.current.camGliding = false;
+      requestRender();
+    };
+    const handleControlEnd = () => {
+      isDragging = false;
       requestRender();
     };
     const handleControlChange = () => {
       requestRender();
     };
     controls.addEventListener('start', handleControlStart);
+    controls.addEventListener('end', handleControlEnd);
     controls.addEventListener('change', handleControlChange);
 
     const resizeObserver = new ResizeObserver(() => {
@@ -734,37 +856,19 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
           clearTimeout(timerId);
         }
       },
-      { rootMargin: '650px 0px', threshold: 0.01 }
+      { rootMargin: '450px 0px', threshold: 0.01 }
     );
     intersectionObserver.observe(container);
-
-    // Pre-build & pre-warm during first idle slice even before user scrolls here
-    const rect = container.getBoundingClientRect();
-    let idleTimerId: number | null = null;
-    let idleCallbackId: number | null = null;
-    if (rect.top < window.innerHeight + 650) {
-      setCanBuildModel(true);
-    } else if (typeof (window as any).requestIdleCallback === 'function') {
-      idleCallbackId = (window as any).requestIdleCallback(
-        () => setCanBuildModel(true),
-        { timeout: 350 }
-      );
-    } else {
-      idleTimerId = window.setTimeout(() => setCanBuildModel(true), 120);
-    }
 
     return () => {
       isDisposed = true;
       rafPending = false;
       cancelAnimationFrame(timerId);
       clearTimeout(timerId);
-      if (idleTimerId !== null) clearTimeout(idleTimerId);
-      if (idleCallbackId !== null && typeof (window as any).cancelIdleCallback === 'function') {
-        (window as any).cancelIdleCallback(idleCallbackId);
-      }
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
       controls.removeEventListener('start', handleControlStart);
+      controls.removeEventListener('end', handleControlEnd);
       controls.removeEventListener('change', handleControlChange);
       controls.dispose();
 
@@ -798,7 +902,7 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
       rendererRef.current = null;
       controlsRef.current = null;
     };
-  }, []);
+  }, [shouldInitWebGL]);
 
   // Build or swap cached 3D assembly cleanly with shared materials & pre-warmed shaders
   useEffect(() => {
@@ -818,9 +922,11 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
     let entry = modelCacheRef.current.get(stableModelKey);
 
     if (!entry) {
+      const currentState = modelStateRef.current;
+      const currentSpec = activeModelSpecRef.current;
       // Build and optimize shared MaterialLibrary ONCE per mount
       if (!materialsCacheRef.current) {
-        const mats = createMaterialLibrary(modelState, 'night-ambient');
+        const mats = createMaterialLibrary(currentState, 'night-ambient');
         // Disable expensive dual-pass refraction transmission while keeping crisp reflective glass
         mats.glassMaterial.transmission = 0;
         mats.glassMaterial.thickness = 0;
@@ -849,10 +955,10 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
       }
 
       const built = buildHomeModel(
-        modelState,
+        currentState,
         materialsCacheRef.current,
         'night-ambient',
-        activeModelSpec
+        currentSpec
       );
 
       // Keep exactly 1 normalized warm interior PointLight across all models so WebGL shader
@@ -878,45 +984,11 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
         }
       });
 
-      // Extract & merge structural CAD wireframe edges at rest into 2 draw calls
-      built.rootGroup.position.set(0, 0, 0);
-      built.roofGroup.position.y = 0;
-      built.frontWallGroup.position.z = 0;
-      built.rootGroup.updateMatrixWorld(true);
+      // Merge static architectural meshes by material/attributes so rotating/orbiting uses ~20 draw calls instead of 200+
+      mergeStaticHouseMeshes(built);
 
-      const bodyEdgeGeos: THREE.BufferGeometry[] = [];
-      const roofEdgeGeos: THREE.BufferGeometry[] = [];
-      let edgeMeshCount = 0;
-
-      built.rootGroup.traverse((child) => {
-        if (edgeMeshCount >= 30) return;
-        const mesh = child as THREE.Mesh;
-        const posAttr = mesh.geometry?.attributes?.position;
-        if (
-          mesh.isMesh &&
-          mesh.geometry &&
-          posAttr &&
-          posAttr.count >= 8 &&
-          posAttr.count <= 1200 &&
-          !isDescendantOf(mesh, built.interiorGroup)
-        ) {
-          const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 34);
-          if (edgeGeo.attributes.position && edgeGeo.attributes.position.count > 0) {
-            edgeGeo.applyMatrix4(mesh.matrixWorld);
-            if (isDescendantOf(mesh, built.roofGroup)) {
-              roofEdgeGeos.push(edgeGeo);
-            } else {
-              bodyEdgeGeos.push(edgeGeo);
-            }
-            edgeMeshCount++;
-          } else {
-            edgeGeo.dispose();
-          }
-        }
-      });
-
-      const xrayGroup = createMergedXrayGroup(bodyEdgeGeos, edgeMaterialRef.current);
-      const roofXrayGroup = createMergedXrayGroup(roofEdgeGeos, edgeMaterialRef.current);
+      const xrayGroup = new THREE.Group();
+      const roofXrayGroup = new THREE.Group();
       built.rootGroup.add(xrayGroup, roofXrayGroup);
       built.rootGroup.position.y = 0.02;
 
@@ -987,7 +1059,7 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
 
     setIsModelReady(true);
     requestRenderRef.current();
-  }, [canBuildModel, stableModelKey, modelState, activeModelSpec]);
+  }, [shouldInitWebGL, canBuildModel, stableModelKey]);
 
   const handleSelectBedroomCount = useCallback(
     (beds: 1 | 2 | 3 | 4) => {
@@ -1271,4 +1343,4 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
       </div>
     </div>
   );
-};
+});

@@ -573,7 +573,7 @@ export function FloorPlanDiagram({
     >
       {/* 20FT Layout Variant Switcher for 2-Bedroom Plan */}
       {is20ft && activePlanId === '2-bed-1-bath' && (
-        <div className="absolute top-2 left-2 z-20 flex items-center gap-1 bg-white/95 backdrop-blur-md px-2 py-1 rounded-xl border border-amber-300/80 shadow-2xs">
+        <div className="absolute top-2 left-2 z-20 flex items-center gap-1 bg-white/95 px-2 py-1 rounded-xl border border-amber-300/80 shadow-2xs">
           <span className="text-[9px] font-black text-gray-700 uppercase tracking-wider hidden sm:inline">20FT Layout:</span>
           <button
             type="button"

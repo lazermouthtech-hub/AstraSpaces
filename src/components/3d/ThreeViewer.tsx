@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CustomizationState, LightingMode, ViewPerspective } from '../../types';
 import { BASE_MODELS } from '../../data/models';
 import { FLOORING_OPTIONS } from '../../data/options';
@@ -43,6 +44,7 @@ import {
   ArrowLeft,
   ArrowRight,
   RotateCcw,
+  Move,
 } from 'lucide-react';
 
 // Pre-allocated scratch helpers outside React/render loop to ensure zero GC pressure
@@ -51,11 +53,235 @@ const _walkRight = new THREE.Vector3();
 const _walkDelta = new THREE.Vector3();
 const _lookOffset = new THREE.Vector3();
 const _desiredDir = new THREE.Vector3();
+const _prevCamPos = new THREE.Vector3();
 const _floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.15);
 const _floorRaycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _floorHit = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
+
+function disposeObjectTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => {
+        if (m && typeof m.dispose === 'function') m.dispose();
+      });
+    } else if (mat && typeof mat.dispose === 'function') {
+      mat.dispose();
+    }
+  });
+}
+
+function disposeMaterialLibrarySafe(materials: MaterialLibrary | null) {
+  if (!materials) return;
+  const disposedTextures = new Set<THREE.Texture>();
+  Object.values(materials).forEach((entry) => {
+    const mat = entry as THREE.Material | undefined;
+    if (!mat || typeof mat.dispose !== 'function') return;
+    Object.values(mat).forEach((val) => {
+      if (
+        val &&
+        (val as THREE.Texture).isTexture &&
+        !(val as THREE.Texture).userData?.__cachedProcedural &&
+        !disposedTextures.has(val as THREE.Texture)
+      ) {
+        disposedTextures.add(val as THREE.Texture);
+        (val as THREE.Texture).dispose();
+      }
+    });
+    mat.dispose();
+  });
+}
+
+function isDescendantOf(obj: THREE.Object3D, ancestor: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+const _invGroupMatrix = new THREE.Matrix4();
+const _localTransformMatrix = new THREE.Matrix4();
+
+function mergeStaticMeshesInGroup(
+  group: THREE.Object3D,
+  excludedSubgroups: THREE.Object3D[] = []
+) {
+  group.updateMatrixWorld(true);
+  _invGroupMatrix.copy(group.matrixWorld).invert();
+
+  interface MergeBucket {
+    material: THREE.Material;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    renderOrder: number;
+    meshes: THREE.Mesh[];
+    geos: THREE.BufferGeometry[];
+  }
+  const buckets = new Map<string, MergeBucket>();
+
+  group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (
+      !mesh.isMesh ||
+      (mesh as any).isInstancedMesh ||
+      (mesh as any).isSkinnedMesh ||
+      !mesh.visible ||
+      !mesh.geometry?.attributes?.position ||
+      !mesh.material ||
+      Array.isArray(mesh.material)
+    ) {
+      return;
+    }
+    for (let i = 0; i < excludedSubgroups.length; i++) {
+      if (isDescendantOf(mesh, excludedSubgroups[i])) return;
+    }
+    let parent: THREE.Object3D | null = mesh.parent;
+    while (parent && parent !== group) {
+      if (!parent.visible) return;
+      parent = parent.parent;
+    }
+
+    const cloned = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    cloned.morphAttributes = {};
+    _localTransformMatrix.multiplyMatrices(_invGroupMatrix, mesh.matrixWorld);
+    cloned.applyMatrix4(_localTransformMatrix);
+
+    const attrKey = Object.keys(cloned.attributes)
+      .sort()
+      .map((k) => `${k}:${cloned.attributes[k].itemSize}`)
+      .join(',');
+    const key = `${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${mesh.renderOrder}|${attrKey}`;
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        material: mesh.material,
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+        renderOrder: mesh.renderOrder,
+        meshes: [],
+        geos: [],
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.meshes.push(mesh);
+    bucket.geos.push(cloned);
+  });
+
+  buckets.forEach((bucket) => {
+    if (bucket.meshes.length < 2) {
+      bucket.geos.forEach((g) => g.dispose());
+      return;
+    }
+    const mergedGeo = mergeGeometries(bucket.geos, false);
+    bucket.geos.forEach((g) => g.dispose());
+    if (!mergedGeo) return;
+
+    const mergedMesh = new THREE.Mesh(mergedGeo, bucket.material);
+    mergedMesh.castShadow = bucket.castShadow;
+    mergedMesh.receiveShadow = bucket.receiveShadow;
+    mergedMesh.renderOrder = bucket.renderOrder;
+    group.add(mergedMesh);
+
+    bucket.meshes.forEach((m) => {
+      m.parent?.remove(m);
+      m.geometry.dispose();
+    });
+  });
+}
+
+function deduplicateInlineMaterials(
+  root: THREE.Object3D,
+  protectedMaterials: Set<THREE.Material>
+) {
+  const canonicalMap = new Map<string, THREE.MeshStandardMaterial>();
+  const replaced = new Set<THREE.Material>();
+
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material || Array.isArray(mesh.material)) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (
+      protectedMaterials.has(mat) ||
+      mat.type !== 'MeshStandardMaterial' ||
+      mat.map ||
+      mat.normalMap ||
+      mat.bumpMap ||
+      mat.roughnessMap ||
+      mat.metalnessMap ||
+      mat.aoMap ||
+      mat.emissiveMap ||
+      mat.alphaMap
+    ) {
+      return;
+    }
+
+    const key = `${mat.color.getHexString()}|${mat.roughness.toFixed(2)}|${mat.metalness.toFixed(2)}|${mat.emissive.getHexString()}|${mat.emissiveIntensity.toFixed(2)}|${mat.transparent ? 1 : 0}|${mat.opacity.toFixed(2)}|${mat.side}|${mat.depthWrite ? 1 : 0}`;
+    const existing = canonicalMap.get(key);
+    if (existing) {
+      if (existing !== mat) {
+        mesh.material = existing;
+        replaced.add(mat);
+      }
+    } else {
+      canonicalMap.set(key, mat);
+    }
+  });
+
+  replaced.forEach((mat) => {
+    if (!protectedMaterials.has(mat)) {
+      mat.dispose();
+    }
+  });
+}
+
+function optimizeBuiltHomeModelForViewer(
+  homeModel: BuiltHomeModel,
+  materials?: MaterialLibrary | null
+) {
+  // Interior furniture does not need expensive directional shadow casting
+  homeModel.interiorGroup.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      (child as THREE.Mesh).castShadow = false;
+    }
+  });
+
+  // Cap interior PointLights to 2 well-spaced fixtures to prevent multi-light PBR shader stalls while dragging
+  if (homeModel.interiorLights.length > 2) {
+    const keepIndices = new Set([0, homeModel.interiorLights.length - 1]);
+    homeModel.interiorLights.forEach((light, idx) => {
+      if (keepIndices.has(idx)) {
+        light.intensity *= 1.35;
+      } else {
+        light.parent?.remove(light);
+      }
+    });
+  }
+
+  // Deduplicate identical inline materials so loop-generated subparts collapse into shared batches
+  const protectedSet = new Set<THREE.Material>();
+  if (materials) {
+    Object.values(materials).forEach((m) => {
+      if (m && (m as THREE.Material).isMaterial) {
+        protectedSet.add(m as THREE.Material);
+      }
+    });
+  }
+  deduplicateInlineMaterials(homeModel.rootGroup, protectedSet);
+
+  // Batch static geometry into minimal draw calls while keeping roof & front wall independently transformable
+  mergeStaticMeshesInGroup(homeModel.rootGroup, [homeModel.roofGroup, homeModel.frontWallGroup]);
+  mergeStaticMeshesInGroup(homeModel.roofGroup);
+  mergeStaticMeshesInGroup(homeModel.frontWallGroup);
+}
 
 type WalkPadAction = 'forward' | 'backward' | 'left' | 'right' | 'turnLeft' | 'turnRight' | null;
 
@@ -78,7 +304,7 @@ interface ThreeViewerProps {
   onToggleAdvancedMode?: () => void;
 }
 
-export const ThreeViewer: React.FC<ThreeViewerProps> = ({
+export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
   state,
   onStateChange,
   lightingMode,
@@ -122,32 +348,37 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       onPerspectiveChange('top-down-floorplan');
     }
 
-    if (onRoofRemovedToggle) {
-      onRoofRemovedToggle();
-    } else {
-      setLocalRoofRemoved(nextRemoved);
-    }
-  };
+      if (onRoofRemovedToggle) {
+        onRoofRemovedToggle();
+      } else {
+        setLocalRoofRemoved(nextRemoved);
+      }
+      shadowDirtyRef.current = true;
+      requestRenderRef.current();
+    };
 
-  const handleToggleFrontSide = () => {
-    const nextCutaway = !cutawayMode;
+    const handleToggleFrontSide = () => {
+      const nextCutaway = !cutawayMode;
 
-    // Immediately toggle visibility on Three.js frontWallGroup directly
-    if (homeModelRef.current?.frontWallGroup) {
-      homeModelRef.current.frontWallGroup.visible = !nextCutaway;
-      homeModelRef.current.frontWallGroup.traverse((child) => {
-        child.visible = !nextCutaway;
-      });
-      homeModelRef.current.frontWallGroup.position.y = nextCutaway ? -2.2 : 0;
-    }
+      // Immediately toggle visibility on Three.js frontWallGroup directly
+      if (homeModelRef.current?.frontWallGroup) {
+        homeModelRef.current.frontWallGroup.visible = !nextCutaway;
+        homeModelRef.current.frontWallGroup.traverse((child) => {
+          child.visible = !nextCutaway;
+        });
+        homeModelRef.current.frontWallGroup.position.y = nextCutaway ? -2.2 : 0;
+      }
 
-    if (onCutawayModeToggle) {
-      onCutawayModeToggle();
-    }
-  };
+      if (onCutawayModeToggle) {
+        onCutawayModeToggle();
+      }
+      shadowDirtyRef.current = true;
+      requestRenderRef.current();
+    };
 
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+    const [autoRotate, setAutoRotate] = useState(false);
+    const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
+    const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHotspots, setShowHotspots] = useState(true);
   const [viewerFlooringSubFilter, setViewerFlooringSubFilter] = useState<string>('all');
   const [isFlooringOverlayOpen, setIsFlooringOverlayOpen] = useState(true);
@@ -218,6 +449,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
   isExpandableInsideWalkRef.current = isExpandableInsideWalk;
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
+  const dragModeRef = useRef(dragMode);
+  dragModeRef.current = dragMode;
+  const isSoftwareGlRef = useRef<boolean>(false);
+  const shadowDirtyRef = useRef<boolean>(true);
+  const requestRenderRef = useRef<() => void>(() => {});
   const activeRoomIdRef = useRef(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
   const pendingWaypointIdRef = useRef<string | null>(null);
@@ -235,6 +471,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       .copy(targetCamPosRef.current)
       .addScaledVector(_desiredDir, 0.25);
     isTransitioningRef.current = true;
+    requestRenderRef.current();
   }, []);
 
   const flyToRoomWaypoint = useCallback(
@@ -418,6 +655,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
         break;
       }
     }
+    requestRenderRef.current();
   }, [currentPerspective, state.modelId, state.floorPlan, state.isFoldedTransportMode, expandableMeta.waypoints, isInsidePerspective, applyWaypointTarget]);
 
   // Handle Fullscreen
@@ -454,30 +692,59 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     camera.position.set(8, 5, 8);
     cameraRef.current = camera;
 
-    // Renderer
+    // Software WebGL guard probe
+    const isSoftwareGl = (() => {
+      try {
+        const probeCanvas = document.createElement('canvas');
+        const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param) || '');
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+    isSoftwareGlRef.current = isSoftwareGl;
+
+    // Renderer (No logarithmicDepthBuffer overhead, clean DPR cap)
     const renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
       alpha: false,
-      logarithmicDepthBuffer: true,
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
 
-    // Orbit Controls
+    // Orbit Controls (Crisp, Low-Latency Rotate + Screen-Space Pan/Move)
     const controls = new OrbitControls(camera, canvas);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.minDistance = 0.5; // Reduced from 3.5 to allow interior views
-    controls.maxDistance = 25;
-    controls.maxPolarAngle = Math.PI / 2 - 0.02; // prevent going beneath the floor
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.28;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.rotateSpeed = 2.0;
+    controls.panSpeed = 1.4;
+    controls.zoomSpeed = 1.35;
+    controls.minDistance = 0.5;
+    controls.maxDistance = 32;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.mouseButtons.LEFT =
+      dragModeRef.current === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    controls.touches.ONE =
+      dragModeRef.current === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     controls.target.set(0, 1.2, 0);
+    _prevCamPos.copy(camera.position);
     controlsRef.current = controls;
 
     // Global Daylight Illumination
@@ -488,9 +755,9 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
 
     const dirLight = new THREE.DirectionalLight(0xfffaed, 2.2);
     dirLight.position.set(12, 18, 10);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
+    dirLight.castShadow = !isSoftwareGl;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 40;
     const d = 12;
@@ -498,8 +765,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
-    dirLight.shadow.bias = -0.0003;
-    dirLight.shadow.radius = 2.5;
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.radius = 1.5;
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
@@ -537,10 +804,91 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     podium.receiveShadow = true;
     scene.add(podium);
 
-    // Animation Loop
+    // Coalesced On-Demand Animation Loop (0% idle GPU usage, zero frame queuing on software WebGL)
+    let isDisposed = false;
+    let isInView = true;
+    let renderBusy = false;
+    let renderDirty = false;
+    let isPointerActive = false;
+    let timerId = 0;
     let lastTime = performance.now();
-    const animate = () => {
-      reqIdRef.current = requestAnimationFrame(animate);
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || typeof gl.fenceSync !== 'function') {
+        timerId = window.setTimeout(cb, isPointerActive ? 0 : 16);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (isDisposed || !isInView) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const status = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (status === gl.UNSIGNALED) {
+          timerId = window.setTimeout(poll, 4);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          timerId = window.setTimeout(cb, isPointerActive ? 0 : 16);
+        }
+      };
+      timerId = window.setTimeout(poll, 4);
+    }
+
+    const requestRender = () => {
+      if (isDisposed || !isInView) return;
+      if (renderBusy) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
+      reqIdRef.current = requestAnimationFrame(() => {
+        if (isDisposed || !isInView) {
+          renderBusy = false;
+          return;
+        }
+        renderDirty = false;
+        const shouldContinue = animate();
+        const done = () => {
+          renderBusy = false;
+          if (!isDisposed && isInView && (renderDirty || shouldContinue)) {
+            requestRender();
+          }
+        };
+        if (isSoftwareGl) {
+          afterDraw(done);
+        } else {
+          done();
+        }
+      });
+    };
+    requestRenderRef.current = requestRender;
+
+    const handleControlStart = () => {
+      isPointerActive = true;
+      isTransitioningRef.current = false;
+      if (!isExpandableInsideWalkRef.current && autoRotateRef.current) {
+        autoRotateRef.current = false;
+        controls.autoRotate = false;
+        setAutoRotate(false);
+      }
+      requestRender();
+    };
+    const handleControlEnd = () => {
+      isPointerActive = false;
+      requestRender();
+    };
+    const handleControlChange = () => {
+      requestRender();
+    };
+    controls.addEventListener('start', handleControlStart);
+    controls.addEventListener('end', handleControlEnd);
+    controls.addEventListener('change', handleControlChange);
+
+    const animate = (): boolean => {
+      if (isDisposed || !isInView) return false;
 
       const now = performance.now();
       const delta = Math.min((now - lastTime) / 1000, 0.1);
@@ -550,7 +898,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
 
       // Smoothly damp lens FOV (wider natural interior view vs exterior architectural lens)
       const targetFov = insideActive ? 62 : 42;
-      if (Math.abs(camera.fov - targetFov) > 0.05) {
+      const fovDiff = Math.abs(camera.fov - targetFov);
+      if (fovDiff > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 7, delta);
         camera.updateProjectionMatrix();
       }
@@ -572,6 +921,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       }
 
       // Continuous WASD / Arrow / On-Screen Walk Pad movement inside expandable homes
+      let walkActive = false;
       if (insideActive) {
         const keys = pressedKeysRef.current;
         const pad = padActionRef.current;
@@ -584,6 +934,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
         const turnDir =
           (keys.has('ArrowLeft') || pad === 'turnLeft' ? 1 : 0) -
           (keys.has('ArrowRight') || pad === 'turnRight' ? 1 : 0);
+
+        walkActive = moveF !== 0 || moveR !== 0 || turnDir !== 0;
 
         if (turnDir !== 0) {
           isTransitioningRef.current = false;
@@ -635,16 +987,24 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
         }
       }
 
-      controls.autoRotate = !insideActive && autoRotateRef.current;
+      controls.autoRotate = !insideActive && autoRotateRef.current && !isSoftwareGl;
       controls.autoRotateSpeed = 1.0;
       controls.update();
+
+      const camTravel = camera.position.distanceTo(_prevCamPos);
+      _prevCamPos.copy(camera.position);
+
+      if (shadowDirtyRef.current && renderer.shadowMap.enabled) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirtyRef.current = false;
+      }
 
       renderer.render(scene, camera);
 
       if (!firstFrameReadyRef.current && homeModelRef.current) {
         firstFrameReadyRef.current = true;
         const elapsed = performance.now() - canvasMountTimeRef.current;
-        const remainingDelay = Math.max(0, 850 - elapsed);
+        const remainingDelay = Math.max(0, 450 - elapsed);
         if (revealTimeoutRef.current !== null) {
           window.clearTimeout(revealTimeoutRef.current);
         }
@@ -652,8 +1012,36 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
           setIsCanvasReady(true);
         }, remainingDelay);
       }
+
+      return (
+        isTransitioningRef.current ||
+        fovDiff > 0.05 ||
+        camTravel > 0.00025 ||
+        (!insideActive && autoRotateRef.current && !isSoftwareGl) ||
+        walkActive
+      );
     };
-    animate();
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((e) => e.isIntersecting);
+        if (visible && !isInView) {
+          isInView = true;
+          lastTime = performance.now();
+          requestRender();
+        } else if (!visible) {
+          isInView = false;
+          renderBusy = false;
+          renderDirty = false;
+          if (reqIdRef.current) cancelAnimationFrame(reqIdRef.current);
+          clearTimeout(timerId);
+        }
+      },
+      { threshold: 0.02 }
+    );
+    intersectionObserver.observe(container);
+
+    requestRender();
 
     // Resize observer
     const handleResize = () => {
@@ -664,6 +1052,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      requestRender();
     };
 
     const resizeObserver = new ResizeObserver(handleResize);
@@ -676,6 +1065,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       downX = e.clientX;
       downY = e.clientY;
       isTransitioningRef.current = false;
+      requestRender();
     };
 
     // Click/tap anywhere on interior floor to glide smoothly to that spot
@@ -718,6 +1108,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       }
       targetLookAtRef.current.copy(targetCamPosRef.current).add(_lookOffset);
       isTransitioningRef.current = true;
+      requestRender();
 
       const nearestId = findNearestWaypointId(targetCamPosRef.current, waypoints);
       if (nearestId && nearestId !== activeRoomIdRef.current) {
@@ -750,6 +1141,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       controls.target.z += camera.position.z - prevZ;
       targetCamPosRef.current.copy(camera.position);
       targetLookAtRef.current.copy(controls.target);
+      requestRender();
 
       const nearestId = findNearestWaypointId(
         camera.position,
@@ -770,27 +1162,46 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
         firstFrameReadyRef.current = true;
         setIsCanvasReady(true);
       }
-    }, 4500);
+    }, 3500);
 
     return () => {
+      isDisposed = true;
+      renderBusy = false;
+      renderDirty = false;
       window.clearTimeout(safetyRevealTimer);
+      window.clearTimeout(timerId);
       if (revealTimeoutRef.current !== null) {
         window.clearTimeout(revealTimeoutRef.current);
         revealTimeoutRef.current = null;
       }
       cancelAnimationFrame(initialResizeRaf);
       if (reqIdRef.current) cancelAnimationFrame(reqIdRef.current);
+      intersectionObserver.disconnect();
       resizeObserver.disconnect();
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointerup', handlePointerUp);
       canvas.removeEventListener('wheel', handleWheel);
+      controls.removeEventListener('start', handleControlStart);
+      controls.removeEventListener('end', handleControlEnd);
+      controls.removeEventListener('change', handleControlChange);
+      if (homeModelRef.current) {
+        scene.remove(homeModelRef.current.rootGroup);
+        disposeObjectTree(homeModelRef.current.rootGroup);
+        homeModelRef.current = null;
+      }
+      disposeMaterialLibrarySafe(materialsRef.current);
+      materialsRef.current = null;
+      groundGeo.dispose();
+      groundMat.dispose();
+      podiumGeo.dispose();
+      podiumMat.dispose();
+      gridHelper.dispose();
       controls.dispose();
       renderer.dispose();
       sceneRef.current = null;
       cameraRef.current = null;
       rendererRef.current = null;
       controlsRef.current = null;
-      homeModelRef.current = null;
     };
   }, []);
 
@@ -803,7 +1214,12 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     return () => window.clearTimeout(unmountTimer);
   }, [isCanvasReady]);
 
-  // Configure OrbitControls tuning dynamically for close-pivot 360 interior look vs exterior orbit
+  // Trigger render when autoRotate state changes
+  useEffect(() => {
+    requestRenderRef.current();
+  }, [autoRotate]);
+
+  // Configure OrbitControls tuning dynamically for close-pivot 360 interior look vs exterior orbit/pan
   useEffect(() => {
     const controls = controlsRef.current;
     const camera = cameraRef.current;
@@ -814,23 +1230,35 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       controls.enableZoom = false;
       controls.minDistance = 0.20;
       controls.maxDistance = 0.30;
-      controls.rotateSpeed = 0.55;
+      controls.rotateSpeed = 1.05;
       controls.minPolarAngle = Math.PI * 0.18;
       controls.maxPolarAngle = Math.PI * 0.82;
+      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      controls.touches.ONE = THREE.TOUCH.ROTATE;
       camera.near = 0.04;
       camera.updateProjectionMatrix();
     } else {
       controls.enablePan = true;
+      controls.screenSpacePanning = true;
       controls.enableZoom = true;
       controls.minDistance = 0.5;
-      controls.maxDistance = 25;
-      controls.rotateSpeed = 1.0;
+      controls.maxDistance = 32;
+      controls.rotateSpeed = 2.0;
+      controls.panSpeed = 1.4;
+      controls.zoomSpeed = 1.35;
       controls.minPolarAngle = 0;
       controls.maxPolarAngle = Math.PI / 2 - 0.02;
+      controls.mouseButtons.LEFT =
+        dragMode === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+      controls.touches.ONE =
+        dragMode === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
       camera.near = 0.1;
       camera.updateProjectionMatrix();
     }
-  }, [isExpandableInsideWalk]);
+    requestRenderRef.current();
+  }, [isExpandableInsideWalk, dragMode]);
 
   // Keyboard WASD / Arrow walk navigation & Esc exit inside expandable homes
   useEffect(() => {
@@ -861,6 +1289,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       ) {
         if (e.code.startsWith('Arrow')) e.preventDefault();
         pressedKeysRef.current.add(e.code);
+        requestRenderRef.current();
       }
     };
 
@@ -919,6 +1348,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       dirLight.intensity = 0.5;
       dirLight.position.set(6, 12, 8);
     }
+    shadowDirtyRef.current = true;
+    requestRenderRef.current();
   }, [lightingMode]);
 
   // Rebuild 3D model whenever state or lighting changes
@@ -926,9 +1357,15 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     const scene = sceneRef.current;
     if (!scene) return;
 
-    // Remove existing model if any
+    // Remove & dispose existing model and non-shared materials cleanly
     if (homeModelRef.current) {
       scene.remove(homeModelRef.current.rootGroup);
+      disposeObjectTree(homeModelRef.current.rootGroup);
+      homeModelRef.current = null;
+    }
+    if (materialsRef.current) {
+      disposeMaterialLibrarySafe(materialsRef.current);
+      materialsRef.current = null;
     }
 
     const activeOptions = config ? {
@@ -942,6 +1379,16 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     } : null;
 
     const materials = createMaterialLibrary(state, lightingMode, activeOptions);
+    // Avoid full-scene dual-pass transmission overhead while keeping reflective clear architectural glass
+    if (materials.glassMaterial) {
+      materials.glassMaterial.transmission = 0;
+      materials.glassMaterial.thickness = 0;
+      materials.glassMaterial.transparent = true;
+      materials.glassMaterial.opacity = Math.min(materials.glassMaterial.opacity, 0.44);
+      materials.glassMaterial.roughness = Math.max(materials.glassMaterial.roughness, 0.04);
+      materials.glassMaterial.clearcoat = 0.85;
+      materials.glassMaterial.needsUpdate = true;
+    }
     materialsRef.current = materials;
 
     const currentModelSpec =
@@ -966,6 +1413,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
     };
 
     const homeModel = buildHomeModel(modelState, materials, lightingMode, currentModelSpec);
+    optimizeBuiltHomeModelForViewer(homeModel, materials);
     // Apply current roof and cutaway states immediately upon building
     homeModel.roofGroup.visible = !isRoofRemoved;
     homeModel.roofGroup.traverse((child) => {
@@ -981,6 +1429,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
 
     homeModelRef.current = homeModel;
     scene.add(homeModel.rootGroup);
+    if (!isSoftwareGlRef.current && rendererRef.current && cameraRef.current) {
+      rendererRef.current.compile(scene, cameraRef.current);
+    }
+    shadowDirtyRef.current = true;
+    requestRenderRef.current();
   }, [state, lightingMode, config]);
 
   // Update dynamic transforms: Roof Lift & Cutaway Mode & Roof Visibility
@@ -1007,6 +1460,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       });
       frontWallGroup.position.y = cutawayMode ? -2.2 : 0;
     }
+    shadowDirtyRef.current = true;
+    requestRenderRef.current();
   }, [roofLiftPercent, cutawayMode, isRoofRemoved]);
 
   const currentModel =
@@ -1041,6 +1496,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       targetCamPosRef.current.copy(camera.position);
       targetLookAtRef.current.copy(controls.target);
       controls.update();
+      requestRenderRef.current();
       return;
     }
 
@@ -1050,6 +1506,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       controls.dollyOut(1.2);
     }
     controls.update();
+    requestRenderRef.current();
   };
 
   return (
@@ -1061,9 +1518,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       {/* Three.js Canvas */}
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 z-0 w-full h-full block cursor-grab active:cursor-grabbing outline-none touch-none transition-all duration-500 will-change-transform drop-shadow-[0_25px_60px_rgba(0,0,0,0.18)] select-none filter contrast-[1.03] brightness-[1.02] ${
-          isCanvasReady ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
-        }`}
+        className={`absolute inset-0 z-0 w-full h-full block outline-none touch-none transition-opacity duration-300 select-none ${
+          dragMode === 'pan' && !isExpandableInsideWalk
+            ? 'cursor-move'
+            : 'cursor-grab active:cursor-grabbing'
+        } ${isCanvasReady ? 'opacity-100' : 'opacity-0'}`}
       />
 
       {/* Animated 10Apples Logo Loading Stage inside Canvas Container */}
@@ -1098,10 +1557,10 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
             {/* Orbital ring & floating 10Apples brand mark */}
             <div className="relative flex items-center justify-center px-8 py-6">
               <div
-                className={`absolute inset-0 rounded-3xl border animate-pulse ${
+                className={`absolute inset-0 rounded-3xl border ${
                   lightingMode === 'night-ambient'
                     ? 'border-orange-500/20 bg-white/[0.03]'
-                    : 'border-orange-200/70 bg-white/85 shadow-[0_20px_50px_-15px_rgba(234,88,12,0.16)]'
+                    : 'border-orange-200/70 bg-white/95 shadow-[0_20px_50px_-15px_rgba(234,88,12,0.16)]'
                 }`}
               />
               <div
@@ -1141,14 +1600,14 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
         {/* Transparent Dismiss Backdrop when flyout is open */}
         {activeVerticalMenu && (
           <div
-            className="fixed inset-0 z-20 pointer-events-auto bg-black/20 backdrop-blur-2xs sm:bg-transparent"
+            className="fixed inset-0 z-20 pointer-events-auto bg-black/25 sm:bg-transparent"
             onClick={() => setActiveVerticalMenu(null)}
           />
         )}
 
         <div className="relative pointer-events-auto flex items-start gap-2">
           {/* Vertical Icon Rail */}
-          <div className={`${!isFullscreen ? 'mobile-landscape-rail ' : ''}bg-white/95 backdrop-blur-md p-1 sm:p-1.5 landscape:p-1 rounded-2xl border border-gray-200/90 shadow-lg flex flex-col items-center gap-1 sm:gap-1.5 landscape:gap-1 ring-1 ring-black/5 z-30 lg:hidden max-h-[calc(100dvh-200px)] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+          <div className={`${!isFullscreen ? 'mobile-landscape-rail ' : ''}bg-white p-1 sm:p-1.5 landscape:p-1 rounded-2xl border border-gray-200/90 shadow-lg flex flex-col items-center gap-1 sm:gap-1.5 landscape:gap-1 ring-1 ring-black/5 z-30 lg:hidden max-h-[calc(100dvh-200px)] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
             {/* 0. Quick House Controls (All Essential Features in One Place) */}
             <button
               type="button"
@@ -1175,7 +1634,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
               title="House Specifications & Live Viewport Info"
             >
               <Info className="w-4 h-4 landscape:w-3.5 landscape:h-3.5" />
-              <span className="absolute top-1.5 right-1.5 landscape:top-1 landscape:right-1 w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 landscape:top-1 landscape:right-1 w-1.5 h-1.5 rounded-full bg-emerald-500" />
             </button>
 
             {/* 2. 3D Views Icon */}
@@ -1292,7 +1751,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
 
           {/* Reveal Words & Options Flyout Card when any icon is selected */}
           {activeVerticalMenu && (
-            <div className={`${!isFullscreen ? 'mobile-landscape-flyout ' : ''}z-30 w-[calc(100vw-64px)] max-w-xs sm:w-80 landscape:w-72 bg-white/95 backdrop-blur-md rounded-2xl border border-gray-200/90 shadow-2xl p-3 sm:p-3.5 landscape:p-2.5 space-y-3 landscape:space-y-2 animate-in fade-in slide-in-from-left-2 duration-150 ring-1 ring-black/5 pointer-events-auto max-h-[calc(100dvh-200px)] sm:max-h-[75vh] ${isFullscreen ? 'landscape:max-h-[calc(100dvh-24px)]' : ''} flex flex-col overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]`}>
+            <div className={`${!isFullscreen ? 'mobile-landscape-flyout ' : ''}z-30 w-[calc(100vw-64px)] max-w-xs sm:w-80 landscape:w-72 bg-white/95 rounded-2xl border border-gray-200/90 shadow-2xl p-3 sm:p-3.5 landscape:p-2.5 space-y-3 landscape:space-y-2 animate-in fade-in slide-in-from-left-2 duration-150 ring-1 ring-black/5 pointer-events-auto max-h-[calc(100dvh-200px)] sm:max-h-[75vh] ${isFullscreen ? 'landscape:max-h-[calc(100dvh-24px)]' : ''} flex flex-col overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]`}>
               {/* Header with Title and Close Button */}
               <div className="flex items-center justify-between pb-2 border-b border-gray-100 shrink-0">
                 <span className="text-[11px] font-black uppercase tracking-wider text-gray-500">
@@ -2220,7 +2679,6 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-200">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                     <span>Real-time Interactive 3D Canvas Active</span>
                   </div>
                 </div>
@@ -2235,12 +2693,12 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       {/* Selected features, flooring, and tools are consolidated cleanly into the top-right unified dropdown menu to prevent canvas crowding */}
 
       {/* Bento Floating Top Controls Bar - Controls drop downward clearly without overlapping */}
-      <div className="flex order-first relative z-20 px-2 sm:px-4 pt-2 sm:pt-3 pb-1 landscape:pt-1.5 landscape:px-2 items-center justify-between pointer-events-none">
+      <div className="flex order-first relative z-20 px-2 sm:px-4 pt-2 sm:pt-3 pb-1 landscape:pt-1.5 landscape:px-2 items-center justify-between gap-2 pointer-events-none">
         {/* Architectural Telemetry (Shown in Advanced Mode) */}
         {isAdvancedMode ? (
           <div className="flex items-center gap-1.5 sm:gap-3 flex-wrap pointer-events-auto">
             {/* Orientation Telemetry (Shown in Advanced Mode) */}
-            <div className="text-left hidden lg:block bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-xl border border-gray-200/90 shadow-2xs">
+            <div className="text-left hidden lg:block bg-white/95 px-2.5 py-1 rounded-xl border border-gray-200/90 shadow-2xs">
               <p className="text-[9px] text-gray-400 uppercase tracking-widest font-bold leading-none">
                 Orientation
               </p>
@@ -2264,7 +2722,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
             </div>
 
             {/* Daylight Factor (Shown in Advanced Mode) */}
-            <div className="text-left hidden xl:block bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-xl border border-gray-200/90 shadow-2xs">
+            <div className="text-left hidden xl:block bg-white/95 px-2.5 py-1 rounded-xl border border-gray-200/90 shadow-2xs">
               <p className="text-[9px] text-gray-400 uppercase tracking-widest font-bold leading-none">
                 Daylight
               </p>
@@ -2281,8 +2739,53 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
           <div />
         )}
 
+        {/* Right Controls: Direct Rotate/Move/Reset Quick Cluster + Controls Dropdown */}
+        <div className="flex items-center gap-1.5 sm:gap-2 ml-auto pointer-events-auto">
+          {!isExpandableInsideWalk && (
+            <div className="inline-flex items-center gap-0.5 bg-white/95 p-0.5 sm:p-1 rounded-xl border border-gray-200/90 shadow-xs select-none">
+              <button
+                type="button"
+                onClick={() => setDragMode('rotate')}
+                title="Drag to rotate 360° (Right-drag moves)"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  dragMode === 'rotate'
+                    ? 'bg-orange-600 text-white'
+                    : 'text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Rotate</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDragMode('pan')}
+                title="Drag anywhere to move/reposition the house"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  dragMode === 'pan'
+                    ? 'bg-orange-600 text-white'
+                    : 'text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>Move</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onPerspectiveChange('exterior-iso');
+                  requestRenderRef.current();
+                }}
+                title="Center & Reset Camera"
+                aria-label="Center and Reset Camera"
+                className="p-1.5 rounded-lg text-gray-600 hover:text-orange-600 hover:bg-orange-50 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
         {/* UNIFIED CONTROLS & FEATURES DROPDOWN (Clean, compact, non-intrusive) */}
-        <div ref={controlsDropdownRef} className="relative pointer-events-auto ml-auto">
+        <div ref={controlsDropdownRef} className="relative pointer-events-auto">
           {/* Dropdown Menu Trigger Button */}
           <button
             type="button"
@@ -2290,7 +2793,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
             className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3.5 sm:py-2 landscape:px-2.5 landscape:py-1 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs border select-none ${
               isControlsDropdownOpen
                 ? 'bg-zinc-950 text-white border-zinc-900 shadow-md ring-2 ring-zinc-900/20'
-                : 'bg-white/95 backdrop-blur-md text-gray-800 border-gray-200/90 hover:border-gray-300 hover:bg-white'
+                : 'bg-white/95 text-gray-800 border-gray-200/90 hover:border-gray-300 hover:bg-white'
             }`}
             title="Open 3D views, structure enclosure, modular add-ons & tools"
           >
@@ -2325,11 +2828,10 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
 
           {/* The Unified Dropdown Menu (Drops Downwards cleanly into open canvas viewport) */}
           {isControlsDropdownOpen && (
-            <div className={`${!isFullscreen ? 'mobile-landscape-dropdown ' : ''}absolute top-full right-0 mt-2 w-80 max-w-[calc(100vw-24px)] sm:w-96 landscape:w-80 bg-white/98 backdrop-blur-md rounded-2xl border border-gray-200/90 shadow-2xl p-3 sm:p-3.5 landscape:p-2.5 space-y-3 landscape:space-y-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 ring-1 ring-black/5 select-none pointer-events-auto ${isFullscreen ? 'max-h-[calc(100dvh-64px)]' : 'max-h-[calc(100dvh-230px)] sm:max-h-[calc(100dvh-220px)] lg:max-h-[min(540px,calc(100dvh-185px))]'} overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] scrollbar-thin scrollbar-thumb-gray-200`}>
+            <div className={`${!isFullscreen ? 'mobile-landscape-dropdown ' : ''}absolute top-full right-0 mt-2 w-80 max-w-[calc(100vw-24px)] sm:w-96 landscape:w-80 bg-white/98 rounded-2xl border border-gray-200/90 shadow-2xl p-3 sm:p-3.5 landscape:p-2.5 space-y-3 landscape:space-y-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 ring-1 ring-black/5 select-none pointer-events-auto ${isFullscreen ? 'max-h-[calc(100dvh-64px)]' : 'max-h-[calc(100dvh-230px)] sm:max-h-[calc(100dvh-220px)] lg:max-h-[min(540px,calc(100dvh-185px))]'} overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] scrollbar-thin scrollbar-thumb-gray-200`}>
               {/* Header with Title and Close button */}
               <div className="flex items-center justify-between pb-2 border-b border-gray-100">
                 <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-orange-600 animate-pulse" />
                   <span className="text-[11px] font-black uppercase tracking-wider text-gray-900">
                     {isAdvancedMode ? 'Advanced Studio Controls' : 'Viewer Controls'}
                   </span>
@@ -2985,6 +3487,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
             </div>
           )}
         </div>
+        </div>
       </div>
 
       {/* Bottom Dock: Seamless Expandable House Room Tour & Walkthrough Bar */}
@@ -3053,6 +3556,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'turnLeft';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3072,6 +3576,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'forward';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3091,6 +3596,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'turnRight';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3110,6 +3616,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'left';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3129,6 +3636,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'backward';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3148,6 +3656,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
                       type="button"
                       onPointerDown={() => {
                         padActionRef.current = 'right';
+                        requestRenderRef.current();
                       }}
                       onPointerUp={() => {
                         padActionRef.current = null;
@@ -3264,4 +3773,4 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = ({
       )}
     </div>
   );
-};
+});

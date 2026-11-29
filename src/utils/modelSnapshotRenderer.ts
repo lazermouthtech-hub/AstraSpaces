@@ -4,10 +4,10 @@ import { createMaterialLibrary, MaterialLibrary } from '../components/3d/materia
 import { buildHomeModel } from '../components/3d/modelBuilder';
 
 const STUDIO_BG_HEX = '#f4f6fa';
-const RENDER_WIDTH_HW = 720;
-const RENDER_HEIGHT_HW = 450;
-const RENDER_WIDTH_SW = 560;
-const RENDER_HEIGHT_SW = 350;
+const RENDER_WIDTH_HW = 540;
+const RENDER_HEIGHT_HW = 338;
+const RENDER_WIDTH_SW = 420;
+const RENDER_HEIGHT_SW = 262;
 const SESSION_CACHE_PREFIX = '10apples_model_snap_v1_';
 
 // Scratch math vectors/boxes (zero per-model heap churn)
@@ -252,7 +252,12 @@ function disposeMaterialLibrary(materials: MaterialLibrary) {
     const mat = entry as THREE.Material | undefined;
     if (!mat || typeof mat.dispose !== 'function') return;
     Object.values(mat).forEach((val) => {
-      if (val && (val as THREE.Texture).isTexture && !disposedTextures.has(val as THREE.Texture)) {
+      if (
+        val &&
+        (val as THREE.Texture).isTexture &&
+        !(val as THREE.Texture).userData?.__cachedProcedural &&
+        !disposedTextures.has(val as THREE.Texture)
+      ) {
         disposedTextures.add(val as THREE.Texture);
         (val as THREE.Texture).dispose();
       }
@@ -590,7 +595,7 @@ async function processSnapshotQueue() {
 
       job.resolve(dataUrl);
       // Let browser commit & paint the completed card image before starting the next model
-      await yieldForPaint(isSoftwareGl ? 16 : 8);
+      await yieldForPaint(isSoftwareGl ? 42 : 24);
     }
   } catch (fatalErr) {
     console.warn('Offscreen snapshot renderer unavailable:', fatalErr);

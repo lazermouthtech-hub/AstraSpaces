@@ -12,7 +12,62 @@ import {
   getCurrencySymbol,
 } from '../utils/currency';
 import { syncOrdersCurrency } from '../utils/orderManager';
-import { UserAccount } from '../utils/authManager';
+import { UserAccount, isUserSignedUp } from '../utils/authManager';
+
+const FOUR_MINUTES_MS = 240 * 1000;
+const TIMER_STORAGE_KEY = '10apples_configurator_usage_start';
+
+const AuthCountdownPill: React.FC<{ onOpenAuthModal?: () => void }> = ({ onOpenAuthModal }) => {
+  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
+    const start = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
+    if (!start || isNaN(start)) return 240;
+    return Math.max(0, Math.ceil((FOUR_MINUTES_MS - (Date.now() - start)) / 1000));
+  });
+
+  useEffect(() => {
+    const sync = () => {
+      if (isUserSignedUp()) return;
+      const start = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
+      if (!start || isNaN(start)) {
+        setSecondsLeft(240);
+        return;
+      }
+      const remaining = Math.max(0, Math.ceil((FOUR_MINUTES_MS - (Date.now() - start)) / 1000));
+      setSecondsLeft(remaining);
+    };
+    sync();
+    const id = window.setInterval(sync, 1000);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+
+  return (
+    <span
+      onClick={(e) => {
+        if (onOpenAuthModal) {
+          e.stopPropagation();
+          onOpenAuthModal();
+        }
+      }}
+      className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-orange-600 font-extrabold bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/80 transition-colors"
+      title={
+        secondsLeft > 0
+          ? `Register or login prompt in ${Math.floor(secondsLeft / 60)}:${(secondsLeft % 60).toString().padStart(2, '0')} — click to sign in or register`
+          : 'Click to register or log in to save your project'
+      }
+    >
+      <Clock className="w-2.5 h-2.5 text-orange-500" />
+      <span>
+        {secondsLeft > 0
+          ? `${Math.floor(secondsLeft / 60)}:${(secondsLeft % 60).toString().padStart(2, '0')}`
+          : '0:00'}
+      </span>
+    </span>
+  );
+};
 
 interface HeaderProps {
   selectedModelId: HomeModelId;
@@ -28,7 +83,7 @@ interface HeaderProps {
   timerSecondsRemaining?: number;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
   selectedModelId,
   onSelectModel,
   onOpenSpecSheet,
@@ -39,7 +94,6 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleInvestmentBreakdown,
   currentUser,
   onOpenAuthModal,
-  timerSecondsRemaining,
 }) => {
   const { config, updateConfig, setCurrency } = useAppConfig();
   const navigate = useNavigate();
@@ -107,10 +161,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-haspopup="dialog"
           title="Switch House Model & Size (10FT, 20FT, 30FT, 40FT)"
         >
-          <span className="flex h-2 w-2 relative shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-          </span>
+          <span className="inline-flex rounded-full h-2 w-2 bg-emerald-500 shrink-0" />
 
           <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-orange-100 text-orange-900 border border-orange-200 px-1.5 py-0.5 rounded shrink-0 font-mono shadow-2xs whitespace-nowrap group-hover:bg-orange-600 group-hover:text-white group-hover:border-orange-600 transition-colors">
             {selectedModelId.includes('30ft')
@@ -147,7 +198,7 @@ export const Header: React.FC<HeaderProps> = ({
           <>
             {/* Backdrop for click outside dismiss */}
             <div
-              className="fixed inset-0 z-40 bg-black/40 backdrop-blur-2xs sm:bg-black/10"
+              className="fixed inset-0 z-40 bg-black/40 sm:bg-black/15"
               onClick={() => setIsModelDropdownOpen(false)}
             />
 
@@ -499,29 +550,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <User className="w-3.5 h-3.5 text-gray-500 group-hover:text-orange-600 transition-colors" />
             <span className="hidden md:inline font-bold">Dashboard</span>
-            {timerSecondsRemaining !== undefined && timerSecondsRemaining >= 0 && timerSecondsRemaining <= 240 && (
-              <span
-                onClick={(e) => {
-                  if (onOpenAuthModal) {
-                    e.stopPropagation();
-                    onOpenAuthModal();
-                  }
-                }}
-                className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-orange-600 font-extrabold bg-orange-50 hover:bg-orange-100 px-1.5 py-0.5 rounded border border-orange-200/80 transition-colors"
-                title={
-                  timerSecondsRemaining > 0
-                    ? `Register or login prompt in ${Math.floor(timerSecondsRemaining / 60)}:${(timerSecondsRemaining % 60).toString().padStart(2, '0')} — click to sign in or register`
-                    : 'Click to register or log in to save your project'
-                }
-              >
-                <Clock className="w-2.5 h-2.5 animate-pulse text-orange-500" />
-                <span>
-                  {timerSecondsRemaining > 0
-                    ? `${Math.floor(timerSecondsRemaining / 60)}:${(timerSecondsRemaining % 60).toString().padStart(2, '0')}`
-                    : '0:00'}
-                </span>
-              </span>
-            )}
+            <AuthCountdownPill onOpenAuthModal={onOpenAuthModal} />
           </button>
         )}
 
@@ -539,6 +568,6 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </nav>
   );
-};
+});
 
 

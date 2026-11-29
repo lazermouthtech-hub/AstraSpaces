@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAppConfig, getActivePublicModelId } from '../context/AppConfigContext';
 import { BASE_MODELS } from '../data/models';
@@ -315,7 +315,6 @@ const BEDROOM_PARAM_MAP: Record<
   // Customer Account & 4-Minute Usage Popup Timer
   const { currentUser: authContextUser } = useAuth();
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => authContextUser || getCurrentUser());
-  const [timerSecondsRemaining, setTimerSecondsRemaining] = useState<number>(240);
 
   const FOUR_MINUTES_MS = 240 * 1000; // 4 minutes
   const TIMER_STORAGE_KEY = '10apples_configurator_usage_start';
@@ -344,11 +343,8 @@ const BEDROOM_PARAM_MAP: Record<
     return () => window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
   }, []);
 
-  // 4-Minute Usage Timer:
-  // "When a user has not signed up while using the configurator, there should be a popup,
-  // for them to register or login to continue with their project after 4minutes of using the configurator."
+  // 4-Minute Usage Timer without per-second Configurator React re-renders
   useEffect(() => {
-    // If the user is already signed up, do not show the registration/login popup
     if (currentUser || isUserSignedUp()) {
       return;
     }
@@ -361,11 +357,11 @@ const BEDROOM_PARAM_MAP: Record<
       sessionStorage.removeItem(POPUP_SHOWN_KEY);
     }
 
-    const updateCountdown = () => {
-      // Re-check authentication status
-      if (isUserSignedUp()) {
-        return true;
-      }
+    let timeoutId = 0;
+
+    const scheduleCheck = () => {
+      window.clearTimeout(timeoutId);
+      if (isUserSignedUp()) return;
 
       let storedStart = Number(sessionStorage.getItem(TIMER_STORAGE_KEY));
       if (!storedStart || isNaN(storedStart)) {
@@ -376,7 +372,6 @@ const BEDROOM_PARAM_MAP: Record<
       let elapsed = Date.now() - storedStart;
       const alreadyShown = sessionStorage.getItem(POPUP_SHOWN_KEY) === 'true';
 
-      // If timer already expired and modal is not open, resume with a fresh 2-minute snooze countdown
       if (elapsed >= FOUR_MINUTES_MS && alreadyShown && !showAuthModalRef.current) {
         const snoozeStart = Date.now() - (FOUR_MINUTES_MS - 120 * 1000);
         sessionStorage.setItem(TIMER_STORAGE_KEY, snoozeStart.toString());
@@ -384,53 +379,46 @@ const BEDROOM_PARAM_MAP: Record<
         elapsed = FOUR_MINUTES_MS - 120 * 1000;
       }
 
-      const remaining = Math.max(0, Math.ceil((FOUR_MINUTES_MS - elapsed) / 1000));
-      setTimerSecondsRemaining(remaining);
-
-      // Trigger popup when 4 minutes of using the configurator have elapsed
       if (elapsed >= FOUR_MINUTES_MS && !alreadyShown) {
         sessionStorage.setItem(POPUP_SHOWN_KEY, 'true');
         setShowAuthModal(true);
+        return;
       }
-      return false;
+
+      const waitMs = Math.max(500, FOUR_MINUTES_MS - elapsed + 50);
+      timeoutId = window.setTimeout(scheduleCheck, waitMs);
     };
 
-    updateCountdown();
-    const interval = setInterval(() => {
-      if (updateCountdown()) {
-        clearInterval(interval);
-      }
-    }, 1000);
+    scheduleCheck();
 
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
-        updateCountdown();
+        scheduleCheck();
       }
     };
     window.addEventListener('visibilitychange', handleResume);
-    window.addEventListener('focus', updateCountdown);
+    window.addEventListener('focus', scheduleCheck);
 
     return () => {
-      clearInterval(interval);
+      window.clearTimeout(timeoutId);
       window.removeEventListener('visibilitychange', handleResume);
-      window.removeEventListener('focus', updateCountdown);
+      window.removeEventListener('focus', scheduleCheck);
     };
-  }, [currentUser]);
+  }, [currentUser, showAuthModal]);
 
-  const handleCloseAuthModal = () => {
+  const handleCloseAuthModal = useCallback(() => {
     setShowAuthModal(false);
     // If user temporarily postpones, snooze for 2 minutes
     const twoMinutesLaterStart = Date.now() - (FOUR_MINUTES_MS - 120 * 1000);
     sessionStorage.setItem(TIMER_STORAGE_KEY, twoMinutesLaterStart.toString());
     sessionStorage.removeItem(POPUP_SHOWN_KEY);
-    setTimerSecondsRemaining(120);
-  };
+  }, []);
 
-  const handleAuthSuccess = (user: UserAccount) => {
+  const handleAuthSuccess = useCallback((user: UserAccount) => {
     setCurrentUser(user);
     sessionStorage.setItem(POPUP_SHOWN_KEY, 'true');
     setShowAuthModal(false);
-  };
+  }, []);
 
   // Desktop Toggle for Right Column Investment Breakdown Panel
   const [showInvestmentBreakdown, setShowInvestmentBreakdown] = useState<boolean>(true);
@@ -564,7 +552,7 @@ const BEDROOM_PARAM_MAP: Record<
     return baseCost * markupFactor;
   }, [state, config]);
 
-  const handleSelectModel = (id: HomeModelId) => {
+  const handleSelectModel = useCallback((id: HomeModelId) => {
     setState((prev) => {
       if (id === 'expandable-10ft') {
         return {
@@ -589,9 +577,9 @@ const BEDROOM_PARAM_MAP: Record<
       next.set('model', id);
       return next;
     }, { replace: true });
-  };
+  }, [setSearchParams]);
 
-  const handleCustomizationChange = (
+  const handleCustomizationChange = useCallback((
     updater: ((prev: CustomizationState) => CustomizationState) | Partial<CustomizationState>
   ) => {
     setState((prev) => {
@@ -607,18 +595,18 @@ const BEDROOM_PARAM_MAP: Record<
       }
       return next;
     });
-  };
+  }, [setSearchParams]);
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     setState(INITIAL_STATE);
     setSearchParams({ model: INITIAL_STATE.modelId }, { replace: true });
     setRoofLiftPercent(0);
     setCutawayMode(false);
     setCurrentPerspective('exterior-iso');
     setLightingMode('daylight');
-  };
+  }, [setSearchParams]);
 
-  const handleSelectCategoryFromPanel = (categoryId: string) => {
+  const handleSelectCategoryFromPanel = useCallback((categoryId: string) => {
     setActiveCategory(categoryId);
     // If the category is an interior feature, automatically switch to appropriate view
     if (categoryId === 'Floor plan' || categoryId === 'Floor Plan') {
@@ -638,9 +626,9 @@ const BEDROOM_PARAM_MAP: Record<
       setCurrentPerspective('front-elevation');
       setCutawayMode(false);
     }
-  };
+  }, []);
 
-  const handleSelectCategoryFromCostPanel = (categoryId: string) => {
+  const handleSelectCategoryFromCostPanel = useCallback((categoryId: string) => {
     const target = (categoryId === 'Doors & Windows' || categoryId === 'Glazing & Windows')
       ? 'Glazing & Windows'
       : categoryId;
@@ -649,7 +637,7 @@ const BEDROOM_PARAM_MAP: Record<
     if (window.innerWidth < 1024) {
       setMobileTab('customize');
     }
-  };
+  }, [handleSelectCategoryFromPanel]);
 
   const handleSelectCategoryFromViewer = (categoryId: string) => {
     setActiveCategory(categoryId);
@@ -660,34 +648,63 @@ const BEDROOM_PARAM_MAP: Record<
     }
   };
 
+  const handleToggleRoofRemoved = useCallback(() => setRoofRemoved((prev) => !prev), []);
+  const handleToggleCutaway = useCallback(() => setCutawayMode((prev) => !prev), []);
+  const handleToggleAdvancedMode = useCallback(() => setIsAdvancedMode((prev) => !prev), []);
+  const handleSelectCategoryFromViewerStable = useCallback((categoryId: string) => {
+    setActiveCategory(categoryId);
+    setIsMenuRevealed(true);
+    if (window.innerWidth < 1024) {
+      setMobileTab('customize');
+    }
+  }, []);
+
+  const handleOpenSpecSheet = useCallback(() => {
+    if (!currentUser) {
+      setShowAuthModal(true);
+      return;
+    }
+    setShowSpecSheet(true);
+  }, [currentUser]);
+  const handleToggleInvestmentBreakdown = useCallback(() => {
+    setShowInvestmentBreakdown((prev) => !prev);
+  }, []);
+  const handleCollapseInvestmentBreakdown = useCallback(() => {
+    setShowInvestmentBreakdown(false);
+  }, []);
+  const handleOpenAuthModal = useCallback(() => setShowAuthModal(true), []);
+  const handleToggleMenuRevealed = useCallback((revealed: boolean) => {
+    setIsMenuRevealed(revealed);
+    if (!revealed && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileTab('viewer');
+    }
+  }, []);
+  const handleOpenReserve = useCallback((plan?: 'full' | 'milestone') => {
+    if (plan) setSelectedPaymentOption(plan);
+    setShowReserve(true);
+  }, []);
+
   return (
     <div className="flex flex-col h-dvh w-screen overflow-hidden bg-[#F4F4F7] font-sans select-none">
       {/* 10Apples Top Brand Navigation Bar */}
       <Header
         selectedModelId={state.modelId}
         onSelectModel={handleSelectModel}
-        onOpenSpecSheet={() => {
-          if (!currentUser) {
-            setShowAuthModal(true);
-            return;
-          }
-          setShowSpecSheet(true);
-        }}
+        onOpenSpecSheet={handleOpenSpecSheet}
         onReset={handleReset}
         totalPrice={totalPrice}
         showInvestmentBreakdown={showInvestmentBreakdown}
-        onToggleInvestmentBreakdown={() => setShowInvestmentBreakdown(!showInvestmentBreakdown)}
+        onToggleInvestmentBreakdown={handleToggleInvestmentBreakdown}
         currentUser={currentUser}
-        onOpenAuthModal={() => setShowAuthModal(true)}
-        timerSecondsRemaining={timerSecondsRemaining}
+        onOpenAuthModal={handleOpenAuthModal}
       />
 
       {/* Main Workspace Layout - Bento Grid with Configuration Space Mode Bar */}
       <main className="flex-1 p-1 sm:p-3 lg:p-4 landscape:p-1 flex flex-col gap-1 sm:gap-2.5 landscape:gap-1 overflow-hidden relative">
         {/* Workspace Configuration Bar: Basic Tools (Default) vs Advanced Tools */}
-        <div className="bg-white/95 backdrop-blur-md rounded-xl sm:rounded-2xl border border-gray-200/90 px-2 sm:px-4 landscape:px-2.5 py-1 sm:py-2 landscape:py-0.5 flex items-center justify-between gap-1.5 sm:gap-2 shadow-2xs shrink-0 z-20">
+        <div className="bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 px-2 sm:px-4 landscape:px-2.5 py-1 sm:py-2 landscape:py-0.5 flex items-center justify-between gap-1.5 sm:gap-2 shadow-2xs shrink-0 z-20">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-            <span className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0 ${isAdvancedMode ? 'bg-orange-600 animate-pulse' : 'bg-emerald-500'}`} />
+            <span className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0 ${isAdvancedMode ? 'bg-orange-600' : 'bg-emerald-500'}`} />
             <span className="text-[11px] sm:text-xs font-black text-gray-950 uppercase tracking-wider truncate">
               {isAdvancedMode ? 'Advanced Mode' : 'Workspace'}
             </span>
@@ -765,18 +782,13 @@ const BEDROOM_PARAM_MAP: Record<
               activeCategory={activeCategory}
               onSelectCategory={handleSelectCategoryFromPanel}
               onPerspectiveChange={setCurrentPerspective}
-              onCutawayToggle={() => setCutawayMode(!cutawayMode)}
+              onCutawayToggle={handleToggleCutaway}
               onRoofLiftChange={setRoofLiftPercent}
               cutawayMode={cutawayMode}
               isAdvancedMode={isAdvancedMode}
-              onToggleAdvancedMode={() => setIsAdvancedMode((prev) => !prev)}
+              onToggleAdvancedMode={handleToggleAdvancedMode}
               isMenuRevealed={isMenuRevealed}
-              onToggleMenuRevealed={(revealed) => {
-                setIsMenuRevealed(revealed);
-                if (!revealed && typeof window !== 'undefined' && window.innerWidth < 1024) {
-                  setMobileTab('viewer');
-                }
-              }}
+              onToggleMenuRevealed={handleToggleMenuRevealed}
             />
           </div>
 
@@ -791,18 +803,18 @@ const BEDROOM_PARAM_MAP: Record<
               onStateChange={handleCustomizationChange}
               lightingMode={lightingMode}
               onLightingModeChange={setLightingMode}
-              onSelectCategory={handleSelectCategoryFromViewer}
+              onSelectCategory={handleSelectCategoryFromViewerStable}
               roofLiftPercent={roofLiftPercent}
               onRoofLiftChange={setRoofLiftPercent}
               roofRemoved={roofRemoved}
-              onRoofRemovedToggle={() => setRoofRemoved((prev) => !prev)}
+              onRoofRemovedToggle={handleToggleRoofRemoved}
               cutawayMode={cutawayMode}
-              onCutawayModeToggle={() => setCutawayMode(!cutawayMode)}
+              onCutawayModeToggle={handleToggleCutaway}
               currentPerspective={currentPerspective}
               onPerspectiveChange={setCurrentPerspective}
               config={config}
               isAdvancedMode={isAdvancedMode}
-              onToggleAdvancedMode={() => setIsAdvancedMode((prev) => !prev)}
+              onToggleAdvancedMode={handleToggleAdvancedMode}
             />
 
             {/* Floating Reveal Button for Investment Breakdown when hidden on Desktop */}
@@ -810,10 +822,10 @@ const BEDROOM_PARAM_MAP: Record<
               <button
                 type="button"
                 onClick={() => setShowInvestmentBreakdown(true)}
-                className="hidden lg:flex items-center gap-2 absolute top-20 right-4 z-30 px-3.5 py-2.5 rounded-2xl bg-white/95 hover:bg-white text-gray-900 border border-gray-200/90 shadow-md hover:shadow-lg backdrop-blur-md transition-all text-xs font-bold active:scale-95 cursor-pointer group"
+                className="hidden lg:flex items-center gap-2 absolute top-20 right-4 z-30 px-3.5 py-2.5 rounded-2xl bg-white hover:bg-gray-50 text-gray-900 border border-gray-200/90 shadow-md hover:shadow-lg transition-all text-xs font-bold active:scale-95 cursor-pointer group"
                 title="Reveal Investment Breakdown"
               >
-                <div className="w-2 h-2 rounded-full bg-orange-600 animate-pulse" />
+                <div className="w-2 h-2 rounded-full bg-orange-600" />
                 <span>Investment Breakdown</span>
                 <ChevronLeft className="w-4 h-4 text-gray-400 group-hover:text-gray-900 transition-transform group-hover:-translate-x-0.5" />
               </button>
@@ -833,18 +845,9 @@ const BEDROOM_PARAM_MAP: Record<
             <CostBuildupPanel
               state={state}
               onStateChange={setState}
-              onOpenReserve={(plan) => {
-                if (plan) setSelectedPaymentOption(plan);
-                setShowReserve(true);
-              }}
-              onOpenSpecSheet={() => {
-                if (!currentUser) {
-                  setShowAuthModal(true);
-                  return;
-                }
-                setShowSpecSheet(true);
-              }}
-              onToggleCollapse={() => setShowInvestmentBreakdown(false)}
+              onOpenReserve={handleOpenReserve}
+              onOpenSpecSheet={handleOpenSpecSheet}
+              onToggleCollapse={handleCollapseInvestmentBreakdown}
               isReserved={isProjectReserved}
               onSelectCategory={handleSelectCategoryFromCostPanel}
               includeFreight={includeFreight}

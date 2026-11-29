@@ -689,7 +689,7 @@ interface ConfiguratorPanelProps {
   onToggleMenuRevealed?: (revealed: boolean) => void;
 }
 
-export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
+export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
   state,
   onChange,
   onSelectModel,
@@ -1714,7 +1714,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                             if (onPerspectiveChange) onPerspectiveChange('top-down-floorplan');
                             if (!cutawayMode && onCutawayToggle) onCutawayToggle();
                           }}
-                          className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-gray-900/90 hover:bg-gray-900 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1 transition-all shadow-md cursor-pointer"
+                          className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-gray-900/95 hover:bg-gray-900 text-white text-[10px] font-bold flex items-center gap-1 transition-all shadow-md cursor-pointer"
                         >
                           <Eye className="w-3 h-3 text-amber-300" />
                           <span>Inspect in 3D</span>
@@ -1974,7 +1974,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                               if (onPerspectiveChange) onPerspectiveChange('top-down-floorplan');
                               if (!cutawayMode && onCutawayToggle) onCutawayToggle();
                             }}
-                            className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-gray-900/85 hover:bg-gray-900 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1 transition-all shadow-xs cursor-pointer"
+                            className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-gray-900/95 hover:bg-gray-900 text-white text-[10px] font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
                           >
                             <Eye className="w-3 h-3 text-amber-300" />
                             <span>Inspect in 3D</span>
@@ -2213,10 +2213,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
               >
                 <div className="flex items-center gap-1.5">
                   {wallScope === 'interior' ? (
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-200 opacity-80" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
-                    </span>
+                    <span className="inline-flex rounded-full h-2 w-2 bg-white" />
                   ) : (
                     <span className="text-sm">🛋️</span>
                   )}
@@ -2225,7 +2222,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 <span
                   className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold transition-all flex items-center gap-1 ${
                     wallScope === 'interior'
-                      ? 'bg-black/35 text-white border border-white/30 shadow-2xs backdrop-blur-xs'
+                      ? 'bg-black/40 text-white border border-white/30 shadow-2xs'
                       : 'bg-amber-100/90 text-amber-900 border border-amber-200/80'
                   }`}
                 >
@@ -2261,7 +2258,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 <div className="bg-white border border-gray-200/90 rounded-2xl p-3.5 space-y-3 shadow-2xs">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-orange-600 animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-orange-600" />
                       <span className="text-xs font-bold text-gray-950">
                         12 Official Factory Exterior Designs
                       </span>
@@ -4335,4 +4332,4 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
     />
   </div>
 );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, startTransition } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppConfig, getActivePublicModelId } from '../context/AppConfigContext';
 import { useAuth } from '../context/AuthContext';
@@ -243,6 +243,34 @@ export default function Home() {
     });
   }, [publicModels, homeModelFilter]);
 
+  // Defer off-screen 3D model snapshot generation until #models nears the viewport
+  const modelsSectionRef = useRef<HTMLElement | null>(null);
+  const [shouldRenderModelSnapshots, setShouldRenderModelSnapshots] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (shouldRenderModelSnapshots) return;
+    const targetEl = modelsSectionRef.current;
+    if (!targetEl) return;
+
+    const rect = targetEl.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 500) {
+      setShouldRenderModelSnapshots(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldRenderModelSnapshots(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px 0px', threshold: 0.01 }
+    );
+    observer.observe(targetEl);
+    return () => observer.disconnect();
+  }, [shouldRenderModelSnapshots]);
+
   // Render exact 3D canvas studio snapshots sequentially (single offscreen WebGL context)
   useEffect(() => {
     let isCancelled = false;
@@ -259,18 +287,28 @@ export default function Home() {
       setModelSnapshots((prev) => ({ ...initialCached, ...prev }));
     }
 
+    if (!shouldRenderModelSnapshots) {
+      return () => {
+        isCancelled = true;
+      };
+    }
+
     filteredHomeModels.forEach((model: any) => {
       const key = getModelSnapshotKey(model);
       if (initialCached[key]) return;
       void requestModelSnapshot(model).then((dataUrl) => {
         if (isCancelled) return;
         if (!dataUrl) {
-          setFailedSnapshots((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+          startTransition(() => {
+            setFailedSnapshots((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+          });
           return;
         }
-        setModelSnapshots((prev) => {
-          if (prev[key] === dataUrl) return prev;
-          return { ...prev, [key]: dataUrl };
+        startTransition(() => {
+          setModelSnapshots((prev) => {
+            if (prev[key] === dataUrl) return prev;
+            return { ...prev, [key]: dataUrl };
+          });
         });
       });
     });
@@ -278,7 +316,7 @@ export default function Home() {
     return () => {
       isCancelled = true;
     };
-  }, [filteredHomeModels]);
+  }, [filteredHomeModels, shouldRenderModelSnapshots]);
 
   // Horizontal slider state & controls for Model Lineup (#models)
   const modelsTrackRef = useRef<HTMLDivElement | null>(null);
@@ -414,7 +452,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-gray-900 font-sans selection:bg-orange-500 selection:text-white">
       {/* 1. TOP GLOBAL NAVIGATION BAR */}
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-gray-200">
+      <header className="sticky top-0 z-50 bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
           {/* Logo & Identity */}
           <Link to="/" className="flex items-center group shrink-0" title="10Apples">
@@ -673,7 +711,7 @@ export default function Home() {
       </section>
 
       {/* 3. ARCHITECTURAL MODEL LINEUP SECTION */}
-      <section id="models" className="py-20 bg-gray-50 border-b border-gray-200">
+      <section ref={modelsSectionRef} id="models" className="py-20 bg-gray-50 border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-12 space-y-4">
@@ -762,7 +800,7 @@ export default function Home() {
                   type="button"
                   onClick={() => handleSlideModels('prev')}
                   aria-label="Slide to previous model"
-                  className="hidden md:flex absolute -left-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/95 backdrop-blur-sm border border-gray-200 shadow-lg items-center justify-center text-gray-900 hover:bg-black hover:text-white hover:border-black transition-all cursor-pointer active:scale-95"
+                  className="hidden md:flex absolute -left-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white border border-gray-200 shadow-lg items-center justify-center text-gray-900 hover:bg-black hover:text-white hover:border-black transition-all cursor-pointer active:scale-95"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -773,7 +811,7 @@ export default function Home() {
                   type="button"
                   onClick={() => handleSlideModels('next')}
                   aria-label="Slide to next model"
-                  className="hidden md:flex absolute -right-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/95 backdrop-blur-sm border border-gray-200 shadow-lg items-center justify-center text-gray-900 hover:bg-black hover:text-white hover:border-black transition-all cursor-pointer active:scale-95"
+                  className="hidden md:flex absolute -right-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white border border-gray-200 shadow-lg items-center justify-center text-gray-900 hover:bg-black hover:text-white hover:border-black transition-all cursor-pointer active:scale-95"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -808,6 +846,8 @@ export default function Home() {
                           <img
                             src={displayImageUrl}
                             alt={`${model.name} 3D model`}
+                            loading="lazy"
+                            decoding="async"
                             onError={() =>
                               setFailedSnapshots((prev) =>
                                 prev[snapshotKey] ? prev : { ...prev, [snapshotKey]: true }
@@ -1547,7 +1587,7 @@ export default function Home() {
                   </div>
 
                   {/* Active Unit Specification Card */}
-                  <div className="rounded-2xl bg-white/80 backdrop-blur-xs border border-gray-200 p-5 space-y-4 shadow-xs">
+                  <div className="rounded-2xl bg-white border border-gray-200 p-5 space-y-4 shadow-xs">
                     {/* House Size Switcher */}
                     <div className="space-y-2 pb-3 border-b border-gray-100">
                       <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400">

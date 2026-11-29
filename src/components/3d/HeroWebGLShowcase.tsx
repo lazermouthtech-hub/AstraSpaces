@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -14,6 +13,8 @@ import {
   Sunset,
   Moon,
   RotateCw,
+  RotateCcw,
+  Move,
   Eye,
   Maximize2,
   Minimize2,
@@ -39,6 +40,7 @@ import { formatCurrency } from '../../utils/currency';
 // Pre-allocated scratch math helpers (Zero GC inside render loop)
 const _projVec = new THREE.Vector3();
 const _prevCamPos = new THREE.Vector3();
+const _lastShadowSunPos = new THREE.Vector3(13, 17, 11);
 const _targetSkyColor = new THREE.Color();
 const _targetFogColor = new THREE.Color();
 const _targetSunColor = new THREE.Color();
@@ -71,19 +73,31 @@ const HERO_QUICK_PALETTE_SWATCHES = HERO_FINISH_SWATCHES.filter((s) =>
   ['fluoro-white', 'dark-grey', 'wenge', 'orange-yellow'].includes(s.id)
 );
 
+const REQUIRED_HERO_MODEL_IDS: HomeModelId[] = [
+  'expandable-10ft',
+  'expandable-30ft',
+];
+
 const PREFERRED_HERO_MODEL_IDS: HomeModelId[] = [
+  'expandable-10ft',
   'expandable-20ft',
   'expandable-30ft',
+  'expandable-40ft',
   'studio',
   'space-capsule-d2',
 ];
 
-function createTravertinePbrTextures(maxAnisotropy: number): {
+type TravertineMaps = {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
-} {
-  const size = 1024;
+};
+let cachedTravertineMaps: TravertineMaps | null = null;
+
+function createTravertinePbrTextures(maxAnisotropy: number): TravertineMaps {
+  if (cachedTravertineMaps) return cachedTravertineMaps;
+
+  const size = 512;
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;
   albedoCanvas.height = size;
@@ -125,38 +139,38 @@ function createTravertinePbrTextures(maxAnisotropy: number): {
         // Subtle linear mineral travertine veins inside each cut slab
         aCtx.fillStyle = 'rgba(168, 162, 152, 0.16)';
         bCtx.fillStyle = 'rgba(155, 155, 155, 0.25)';
-        for (let v = 0; v < 8; v++) {
-          const vy = y + ((v * 31 + r * 17) % (tileH - 12)) + 6;
-          aCtx.fillRect(x + 6, vy, tileW - 12, 2);
-          bCtx.fillRect(x + 6, vy, tileW - 12, 1.5);
+        for (let v = 0; v < 5; v++) {
+          const vy = y + ((v * 23 + r * 17) % (tileH - 8)) + 4;
+          aCtx.fillRect(x + 4, vy, tileW - 8, 1.5);
+          bCtx.fillRect(x + 4, vy, tileW - 8, 1);
         }
 
         // Roughness slab variation
         const rVal = 138 + ((r * 19 + c * 23) % 34);
         rCtx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
-        rCtx.fillRect(x + 2, y + 2, tileW - 4, tileH - 4);
+        rCtx.fillRect(x + 1, y + 1, tileW - 2, tileH - 2);
       }
     }
 
     // Fine natural porous limestone micro-speckling
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 2200; i++) {
       const sx = ((i * 197) % size);
       const sy = ((i * 313) % size);
       aCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(120,113,108,0.12)';
-      aCtx.fillRect(sx, sy, 2.2, 1.4);
+      aCtx.fillRect(sx, sy, 1.5, 1.2);
       if (i % 5 === 0) {
         bCtx.fillStyle = '#808080';
-        bCtx.fillRect(sx, sy, 2, 1.2);
+        bCtx.fillRect(sx, sy, 1.5, 1);
       }
     }
 
     // Deep recessed architectural grout / mortar joints
     aCtx.strokeStyle = 'rgba(100, 96, 90, 0.42)';
-    aCtx.lineWidth = 3;
+    aCtx.lineWidth = 2;
     bCtx.strokeStyle = '#303030';
-    bCtx.lineWidth = 4;
+    bCtx.lineWidth = 2.5;
     rCtx.strokeStyle = '#ececec';
-    rCtx.lineWidth = 4;
+    rCtx.lineWidth = 2.5;
     for (let r = 0; r <= rows; r++) {
       const y = r * tileH;
       [aCtx, bCtx, rCtx].forEach((ctx) => {
@@ -188,14 +202,16 @@ function createTravertinePbrTextures(maxAnisotropy: number): {
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(4.5, 3.2);
     tex.anisotropy = aniso;
+    tex.userData.__cachedProcedural = true;
     return tex;
   };
 
-  return {
+  cachedTravertineMaps = {
     map: setupTex(albedoCanvas, true),
     bumpMap: setupTex(bumpCanvas, false),
     roughnessMap: setupTex(roughCanvas, false),
   };
+  return cachedTravertineMaps;
 }
 
 interface PergolaPbrTextures {
@@ -206,11 +222,14 @@ interface PergolaPbrTextures {
   dispose: () => void;
 }
 
+let cachedPergolaPbr: PergolaPbrTextures | null = null;
+
 function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
+  if (cachedPergolaPbr) return cachedPergolaPbr;
   const aniso = Math.min(8, maxAnisotropy || 1);
 
   // 1. Thermo-Teak WPC Composite Decking Wood-Grain & Anti-Slip Ridges
-  const deckSize = 512;
+  const deckSize = 256;
   const deckCanvas = document.createElement('canvas');
   deckCanvas.width = deckSize;
   deckCanvas.height = deckSize;
@@ -229,7 +248,7 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
 
     // Rich longitudinal wood fibers and warm architectural teak banding
     for (let y = 0; y < deckSize; y += 2) {
-      const band = Math.sin(y * 0.085) * 10 + Math.cos(y * 0.23) * 5;
+      const band = Math.sin(y * 0.17) * 10 + Math.cos(y * 0.45) * 5;
       const r = Math.min(255, Math.max(0, 114 + Math.round(band)));
       const g = Math.min(255, Math.max(0, 82 + Math.round(band * 0.72)));
       const b = Math.min(255, Math.max(0, 58 + Math.round(band * 0.52)));
@@ -242,10 +261,10 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
     }
 
     // Subtle organic wood pores & brushed anti-slip micro-streaks along X
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < 180; i++) {
       const sx = (i * 173) % deckSize;
       const sy = (i * 97) % deckSize;
-      const len = 36 + ((i * 29) % 140);
+      const len = 24 + ((i * 29) % 80);
       dCtx.fillStyle = i % 3 === 0 ? 'rgba(54, 36, 24, 0.24)' : 'rgba(164, 128, 96, 0.14)';
       dCtx.fillRect(sx, sy, len, 1.5);
       bCtx.fillStyle = i % 2 === 0 ? '#5e5e5e' : '#b8b8b8';
@@ -259,6 +278,7 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
   deckMap.wrapT = THREE.RepeatWrapping;
   deckMap.repeat.set(2.4, 1);
   deckMap.anisotropy = aniso;
+  deckMap.userData.__cachedProcedural = true;
 
   const deckBumpMap = new THREE.CanvasTexture(bumpCanvas);
   deckBumpMap.colorSpace = THREE.NoColorSpace;
@@ -266,9 +286,10 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
   deckBumpMap.wrapT = THREE.RepeatWrapping;
   deckBumpMap.repeat.set(2.4, 1);
   deckBumpMap.anisotropy = aniso;
+  deckBumpMap.userData.__cachedProcedural = true;
 
   // 2. Outdoor Sunbrella Woven Slate Fabric Texture
-  const fabSize = 256;
+  const fabSize = 128;
   const fabCanvas = document.createElement('canvas');
   fabCanvas.width = fabSize;
   fabCanvas.height = fabSize;
@@ -302,6 +323,7 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
   fabricMap.wrapT = THREE.RepeatWrapping;
   fabricMap.repeat.set(3, 3);
   fabricMap.anisotropy = aniso;
+  fabricMap.userData.__cachedProcedural = true;
 
   const fabricBumpMap = new THREE.CanvasTexture(fabBumpCanvas);
   fabricBumpMap.colorSpace = THREE.NoColorSpace;
@@ -309,19 +331,18 @@ function createPergolaPbrTextures(maxAnisotropy: number): PergolaPbrTextures {
   fabricBumpMap.wrapT = THREE.RepeatWrapping;
   fabricBumpMap.repeat.set(3, 3);
   fabricBumpMap.anisotropy = aniso;
+  fabricBumpMap.userData.__cachedProcedural = true;
 
-  return {
+  cachedPergolaPbr = {
     deckMap,
     deckBumpMap,
     fabricMap,
     fabricBumpMap,
     dispose: () => {
-      deckMap.dispose();
-      deckBumpMap.dispose();
-      fabricMap.dispose();
-      fabricBumpMap.dispose();
+      // Cached module-level PBR textures are reused across hero remounts
     },
   };
+  return cachedPergolaPbr;
 }
 
 function enhancePergolaStructureAndRealism(
@@ -739,21 +760,49 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   onModelChange,
   onJumpToSection,
 }) => {
-  // Choose available showcase models from public catalog
+  // Choose available showcase models from public catalog while guaranteeing 10FT & 30FT are present
   const showcaseModels = useMemo(() => {
-    const list = publicModels && publicModels.length > 0 ? publicModels : BASE_MODELS;
-    const picked = PREFERRED_HERO_MODEL_IDS
-      .map((id) => list.find((m: any) => m.id === id))
-      .filter(Boolean);
-    if (picked.length >= 2) return picked;
-    return list.slice(0, 4);
-  }, [publicModels]);
+    const publicList = publicModels && publicModels.length > 0 ? publicModels : BASE_MODELS;
+    const allKnown = [
+      ...publicList,
+      ...(config?.models || []),
+      ...BASE_MODELS,
+    ];
+    const picked: any[] = [];
+    const seen = new Set<string>();
+
+    const addUnique = (m: any) => {
+      if (m && m.id && !seen.has(m.id)) {
+        seen.add(m.id);
+        picked.push(m);
+      }
+    };
+
+    PREFERRED_HERO_MODEL_IDS.forEach((id) => {
+      const fromPublic = publicList.find((m: any) => m.id === id);
+      if (fromPublic) {
+        addUnique(fromPublic);
+      } else if (REQUIRED_HERO_MODEL_IDS.includes(id)) {
+        const fallback = allKnown.find((m: any) => m.id === id);
+        if (fallback) addUnique(fallback);
+      }
+    });
+
+    if (picked.length < 2) {
+      publicList.slice(0, 4).forEach(addUnique);
+    }
+
+    return picked;
+  }, [publicModels, config?.models]);
 
   const [selectedModelId, setSelectedModelId] = useState<HomeModelId>(
-    () => (showcaseModels[0]?.id || 'expandable-20ft') as HomeModelId
+    () =>
+      ((showcaseModels.find((m: any) => m.id === 'expandable-20ft')?.id ||
+        showcaseModels[0]?.id ||
+        'expandable-20ft') as HomeModelId)
   );
   const [selectedWallId, setSelectedWallId] = useState<string>('fluoro-white');
-  const [autoPaletteCycle, setAutoPaletteCycle] = useState<boolean>(true);
+  const [autoPaletteCycle, setAutoPaletteCycle] = useState<boolean>(false);
   const [livePaletteIndex, setLivePaletteIndex] = useState<number>(0);
   const [lightingMode, setLightingMode] = useState<LightingMode>('daylight');
   const [roofLiftPercent, setRoofLiftPercent] = useState<number>(0);
@@ -761,7 +810,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const [wireframeOverlay, setWireframeOverlay] = useState<boolean>(false);
   const [isFoldedMode, setIsFoldedMode] = useState<boolean>(false);
   const [showPergola, setShowPergola] = useState<boolean>(true);
-  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
   const [wheelZoomEnabled, setWheelZoomEnabled] = useState<boolean>(false);
   const [cameraPreset, setCameraPreset] = useState<HeroCameraPreset>('showcase');
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(false);
@@ -868,6 +918,9 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const isSoftwareGlRef = useRef<boolean>(false);
+  const shadowDirtyRef = useRef<boolean>(true);
+  const requestRenderRef = useRef<() => void>(() => {});
+  const lightingTransitionFramesRef = useRef<number>(40);
 
   // Mutable animation target refs (avoid tearing down WebGL on React UI changes)
   const roofLiftTargetRef = useRef<number>(0);
@@ -876,8 +929,9 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const wallCutawayCurrentRef = useRef<number>(0);
   const wireframeOverlayRef = useRef<boolean>(false);
   const lightingModeRef = useRef<LightingMode>('daylight');
-  const autoRotateRef = useRef<boolean>(true);
-  const autoPaletteCycleRef = useRef<boolean>(true);
+  const autoRotateRef = useRef<boolean>(false);
+  const dragModeRef = useRef<'rotate' | 'pan'>('rotate');
+  const autoPaletteCycleRef = useRef<boolean>(false);
   const palettePhaseRef = useRef<number>(0);
   const motionRateCurrentRef = useRef<number>(0);
   const lastPaletteUiIdxRef = useRef<number>(0);
@@ -885,23 +939,59 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const targetLookAtRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 1.15, 1.25));
   const isCameraGlidingRef = useRef<boolean>(false);
 
+  const ensureXrayOverlayBuilt = useCallback(() => {
+    const built = homeModelRef.current;
+    if (!built) return null;
+    if (xrayGroupRef.current) return xrayGroupRef.current;
+    const xrayGroup = new THREE.Group();
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: '#ea580c',
+      transparent: true,
+      opacity: 0.55,
+    });
+    built.rootGroup.updateMatrixWorld(true);
+    let edgeCount = 0;
+    built.rootGroup.traverse((child) => {
+      if (edgeCount > 45) return;
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry && mesh.geometry.attributes?.position?.count < 6000) {
+        const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 28);
+        const line = new THREE.LineSegments(edgeGeo, edgeMat);
+        line.applyMatrix4(mesh.matrixWorld);
+        xrayGroup.add(line);
+        edgeCount++;
+      }
+    });
+    built.rootGroup.add(xrayGroup);
+    xrayGroupRef.current = xrayGroup;
+    return xrayGroup;
+  }, []);
+
   useEffect(() => {
     roofLiftTargetRef.current = (roofLiftPercent / 100) * 2.35;
+    requestRenderRef.current();
   }, [roofLiftPercent]);
 
   useEffect(() => {
     wallCutawayTargetRef.current = frontCutawayOpen ? 1.85 : 0;
+    requestRenderRef.current();
   }, [frontCutawayOpen]);
 
   useEffect(() => {
     wireframeOverlayRef.current = wireframeOverlay;
-    if (xrayGroupRef.current) {
-      xrayGroupRef.current.visible = wireframeOverlay;
+    if (wireframeOverlay) {
+      const grp = ensureXrayOverlayBuilt();
+      if (grp) grp.visible = true;
+    } else if (xrayGroupRef.current) {
+      xrayGroupRef.current.visible = false;
     }
-  }, [wireframeOverlay]);
+    requestRenderRef.current();
+  }, [wireframeOverlay, ensureXrayOverlayBuilt]);
 
   useEffect(() => {
     lightingModeRef.current = lightingMode;
+    lightingTransitionFramesRef.current = 45;
+    requestRenderRef.current();
   }, [lightingMode]);
 
   useEffect(() => {
@@ -909,10 +999,25 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     if (controlsRef.current) {
       controlsRef.current.autoRotate = autoRotate && !isSoftwareGlRef.current;
     }
+    requestRenderRef.current();
   }, [autoRotate]);
 
   useEffect(() => {
+    dragModeRef.current = dragMode;
+    const controls = controlsRef.current;
+    if (controls) {
+      controls.mouseButtons.LEFT =
+        dragMode === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+      controls.touches.ONE =
+        dragMode === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    }
+  }, [dragMode]);
+
+  useEffect(() => {
     autoPaletteCycleRef.current = autoPaletteCycle;
+    requestRenderRef.current();
   }, [autoPaletteCycle]);
 
   const handleSelectHeroFinish = useCallback((wallId: string) => {
@@ -933,6 +1038,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       wallMaterialsRef.current.corrugatedPanelMaterial.roughness = swatch.roughness + 0.06;
     }
     setSelectedWallId(swatch.id);
+    requestRenderRef.current();
   }, []);
 
   useEffect(() => {
@@ -967,6 +1073,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         if (options?.autoLiftRoof) setRoofLiftPercent(55);
       }
       isCameraGlidingRef.current = true;
+      requestRenderRef.current();
     },
     [activeModel?.id, isPergolaActiveInScene]
   );
@@ -978,11 +1085,12 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     isCameraGlidingRef.current = false;
     _projVec.copy(camera.position).sub(controls.target);
     const currentDist = _projVec.length();
-    const nextDist = THREE.MathUtils.clamp(currentDist * factor, 4.5, 24);
+    const nextDist = THREE.MathUtils.clamp(currentDist * factor, 4.5, 28);
     _projVec.setLength(nextDist);
     targetCamPosRef.current.copy(controls.target).add(_projVec);
     targetLookAtRef.current.copy(controls.target);
     isCameraGlidingRef.current = true;
+    requestRenderRef.current();
   }, []);
 
   // Initialize Three.js Scene ONCE on mount
@@ -1026,10 +1134,11 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -1060,7 +1169,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     const skyDome = createAtmosphericSkyDome();
     scene.add(skyDome.mesh);
 
-    // 3. Camera & OrbitControls (Framed cleanly for Home + Louvered Pergola Deck)
+    // 3. Camera & OrbitControls (Effortless 360° Orbit + Screen-Space Move/Pan)
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 145);
     camera.position.set(9.6, 4.7, 11.4);
     _prevCamPos.copy(camera.position);
@@ -1068,37 +1177,63 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.055;
-    controls.enablePan = false;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.rotateSpeed = 0.95;
+    controls.panSpeed = 0.95;
     controls.enableZoom = wheelZoomEnabled;
-    controls.minDistance = 4.6;
-    controls.maxDistance = 24;
-    controls.minPolarAngle = 0.14;
+    controls.minDistance = 4.2;
+    controls.maxDistance = 30;
+    controls.minPolarAngle = 0.12;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.autoRotate = autoRotateRef.current && !isSoftwareGl;
     controls.autoRotateSpeed = 0.55;
+    controls.mouseButtons.LEFT =
+      dragModeRef.current === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+    controls.touches.ONE =
+      dragModeRef.current === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     controls.target.set(0, 1.15, 1.25);
     controls.update();
     controlsRef.current = controls;
 
+    let isPointerActive = false;
     const handleControlStart = () => {
+      isPointerActive = true;
       isCameraGlidingRef.current = false;
+      if (autoRotateRef.current) {
+        autoRotateRef.current = false;
+        controls.autoRotate = false;
+        setAutoRotate(false);
+      }
+      requestRenderRef.current();
+    };
+    const handleControlEnd = () => {
+      isPointerActive = false;
+      requestRenderRef.current();
+    };
+    const handleControlChange = () => {
+      requestRenderRef.current();
     };
     controls.addEventListener('start', handleControlStart);
+    controls.addEventListener('end', handleControlEnd);
+    controls.addEventListener('change', handleControlChange);
 
-    // 4. Cycles-Grade Three-Point Warm/Cool Lighting + Subtle Studio Catchlight Softboxes
-    const hemiLight = new THREE.HemisphereLight(0xd4e8ff, 0x8a9a76, 0.54);
+    // 4. Cycles-Grade Three-Point Warm/Cool Lighting (Zero RectAreaLight LTC overhead)
+    const hemiLight = new THREE.HemisphereLight(0xd4e8ff, 0x8a9a76, 0.58);
     hemiLight.position.set(0, 24, 0);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const dirLight = new THREE.DirectionalLight(0xfff6e9, 2.65);
+    const dirLight = new THREE.DirectionalLight(0xfff6e9, 2.7);
     dirLight.position.set(13, 17, 11);
     dirLight.target.position.set(0, 0, 1.6);
     scene.add(dirLight.target);
     dirLight.castShadow = !isSoftwareGl;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
     dirLight.shadow.camera.near = 1;
     dirLight.shadow.camera.far = 45;
     const shadowBound = 12.6;
@@ -1112,26 +1247,10 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.34);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.42);
     fillLight.position.set(-12, 9, -10);
     scene.add(fillLight);
     fillLightRef.current = fillLight;
-
-    // Studio Area Softboxes on Hardware GPU for clean window & soffit catchlights without washing shadows
-    let rectKeyLight: THREE.RectAreaLight | null = null;
-    let rectRimLight: THREE.RectAreaLight | null = null;
-    if (!isSoftwareGl) {
-      RectAreaLightUniformsLib.init();
-      rectKeyLight = new THREE.RectAreaLight(0xfff3e0, 0.48, 11, 5.5);
-      rectKeyLight.position.set(7.5, 4.2, 8.2);
-      rectKeyLight.lookAt(0, 1.2, 0);
-      scene.add(rectKeyLight);
-
-      rectRimLight = new THREE.RectAreaLight(0xbfe0ff, 0.36, 12, 5.5);
-      rectRimLight.position.set(-8.5, 5.2, -7.8);
-      rectRimLight.lookAt(0, 1.4, 0);
-      scene.add(rectRimLight);
-    }
 
     // 5. Grounded Exhibition Architectural Site, Travertine PBR Deck & Botanical Grove
     const siteGroup = new THREE.Group();
@@ -1298,34 +1417,32 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     nightPointsRef.current = nightPoints;
     scene.add(nightPoints);
 
-    // Hardware Post-Processing Pipeline (MSAA HalfFloat EffectComposer + Filmic Bloom + ACES Output)
+    // Lazy Hardware Post-Processing Pipeline (only allocated if user switches to Sunset/Night bloom)
     let composer: EffectComposer | null = null;
     let msaaTarget: THREE.WebGLRenderTarget | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let outputPass: OutputPass | null = null;
-    if (!isSoftwareGl) {
+    const ensureBloomComposer = () => {
+      if (composer || isSoftwareGl) return;
+      const cw = Math.max(container.clientWidth, 1);
+      const ch = Math.max(container.clientHeight, 1);
       const pr = renderer.getPixelRatio();
       const maxSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
       msaaTarget = new THREE.WebGLRenderTarget(
-        Math.max(1, Math.round(width * pr)),
-        Math.max(1, Math.round(height * pr)),
+        Math.max(1, Math.round(cw * pr)),
+        Math.max(1, Math.round(ch * pr)),
         { type: THREE.HalfFloatType, samples: maxSamples }
       );
       composer = new EffectComposer(renderer, msaaTarget);
       composer.setPixelRatio(pr);
-      composer.setSize(width, height);
+      composer.setSize(cw, ch);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.0, 0.24, 1.65);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(cw, ch), 0.0, 0.24, 1.65);
       bloomPass.enabled = false;
       composer.addPass(bloomPass);
       outputPass = new OutputPass();
       composer.addPass(outputPass);
-    }
-
-    // Pre-warm shaders once on GPU
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    };
 
     // ResizeObserver for crisp layout sync
     const handleResize = () => {
@@ -1341,20 +1458,24 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       if (bloomPass) {
         bloomPass.resolution.set(w, h);
       }
+      requestRenderRef.current();
     };
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
-    // 6. Viewport Visibility Observer (pauses loop when scrolled out of view)
+    // 6. Viewport Visibility & Coalesced On-Demand Loop
     let isInView = true;
-    const scheduleNextFrame = () => {
-      if (isDisposed || !isInView) return;
+    let rafPending = false;
+    const requestRender = () => {
+      if (isDisposed || !isInView || rafPending) return;
+      rafPending = true;
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
         frameId = requestAnimationFrame(tick);
       }
     };
+    requestRenderRef.current = requestRender;
 
     const intersectionObserver = new IntersectionObserver(
       (entries) => {
@@ -1362,9 +1483,10 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         if (visible && !isInView) {
           isInView = true;
           lastTime = performance.now();
-          scheduleNextFrame();
+          requestRender();
         } else if (!visible) {
           isInView = false;
+          rafPending = false;
           cancelAnimationFrame(frameId);
           clearTimeout(frameId);
         }
@@ -1404,6 +1526,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     }
 
     const tick = () => {
+      rafPending = false;
       if (isDisposed || !isInView) return;
 
       const now = performance.now();
@@ -1411,16 +1534,18 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       lastTime = now;
       elapsedSec += delta;
 
-      // Subtle botanical wind sway on trees and courtyard grass
+      // Subtle botanical wind sway when frame renders
       for (let i = 0; i < landscapeRig.windMaterials.length; i++) {
         const u = landscapeRig.windMaterials[i].userData.windUniform;
         if (u) u.value = elapsedSec;
       }
 
       // Smoothly damp roof cutaway vertical separation & front wall slide cutaway
+      let hasActiveDamping = false;
       if (homeModelRef.current?.roofGroup) {
         const diff = Math.abs(roofLiftCurrentRef.current - roofLiftTargetRef.current);
         if (diff > 0.002) {
+          hasActiveDamping = true;
           roofLiftCurrentRef.current = THREE.MathUtils.damp(
             roofLiftCurrentRef.current,
             roofLiftTargetRef.current,
@@ -1428,12 +1553,14 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
             delta
           );
           homeModelRef.current.roofGroup.position.y = roofLiftCurrentRef.current;
+          shadowDirtyRef.current = true;
         }
       }
 
       if (homeModelRef.current?.frontWallGroup) {
         const wallDiff = Math.abs(wallCutawayCurrentRef.current - wallCutawayTargetRef.current);
         if (wallDiff > 0.002) {
+          hasActiveDamping = true;
           wallCutawayCurrentRef.current = THREE.MathUtils.damp(
             wallCutawayCurrentRef.current,
             wallCutawayTargetRef.current,
@@ -1442,12 +1569,13 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           );
           homeModelRef.current.frontWallGroup.position.z = wallCutawayCurrentRef.current;
           homeModelRef.current.frontWallGroup.visible = wallCutawayCurrentRef.current < 1.75;
+          shadowDirtyRef.current = true;
         }
       }
 
       // Smooth camera preset gliding (cancels on arrival or user drag)
       if (isCameraGlidingRef.current) {
-        const alpha = 1 - Math.exp(-6.5 * delta);
+        const alpha = 1 - Math.exp(-7.5 * delta);
         camera.position.lerp(targetCamPosRef.current, alpha);
         controls.target.lerp(targetLookAtRef.current, alpha);
         if (
@@ -1462,185 +1590,195 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
       // Smoothly damp atmosphere colors (Day / Sunset / Night)
       const mode = lightingModeRef.current;
-      if (mode === 'daylight') {
-        _targetSkyColor.set('#d8e8f7');
-        _targetZenithColor.set('#66a3df');
-        _targetHorizonColor.set('#d8e8f7');
-        _targetFogColor.set('#d8e8f7');
-        _targetSunColor.set('#fff6e9');
-        _targetHemiSky.set('#d4e8ff');
-        _targetHemiGround.set('#8a9a76');
-        _targetGroundSurface.set('#8ea378');
-        dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 2.65, 5, delta);
-        hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.54, 5, delta);
-        fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.34, 5, delta);
-        scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.65, 5, delta);
-        dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 13, 4, delta);
-        dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 17, 4, delta);
-        if (rectKeyLight) rectKeyLight.intensity = THREE.MathUtils.damp(rectKeyLight.intensity, 0.48, 5, delta);
-        if (rectRimLight) rectRimLight.intensity = THREE.MathUtils.damp(rectRimLight.intensity, 0.36, 5, delta);
-        if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.0, 6, delta);
-          bloomPass.enabled = bloomPass.strength > 0.005;
-        }
-        skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
-          skyDome.material.uniforms.uSunGlow.value,
-          0.28,
-          5,
-          delta
-        );
-        if (envPodiumLedRef.current) {
-          envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
-            envPodiumLedRef.current.emissiveIntensity,
-            0.14,
-            5,
-            delta
-          );
-        }
-        if (pergolaLightRef.current) {
-          pergolaLightRef.current.intensity = THREE.MathUtils.damp(
-            pergolaLightRef.current.intensity,
+      if (lightingTransitionFramesRef.current > 0) {
+        lightingTransitionFramesRef.current -= 1;
+        if (mode === 'daylight') {
+          _targetSkyColor.set('#d8e8f7');
+          _targetZenithColor.set('#66a3df');
+          _targetHorizonColor.set('#d8e8f7');
+          _targetFogColor.set('#d8e8f7');
+          _targetSunColor.set('#fff6e9');
+          _targetHemiSky.set('#d4e8ff');
+          _targetHemiGround.set('#8a9a76');
+          _targetGroundSurface.set('#8ea378');
+          dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 2.7, 6, delta);
+          hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.58, 6, delta);
+          fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.42, 6, delta);
+          scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.65, 6, delta);
+          dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 13, 5, delta);
+          dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 17, 5, delta);
+          if (bloomPass) {
+            bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.0, 6, delta);
+            bloomPass.enabled = bloomPass.strength > 0.005;
+          }
+          skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
+            skyDome.material.uniforms.uSunGlow.value,
             0.28,
-            5,
+            6,
+            delta
+          );
+          if (envPodiumLedRef.current) {
+            envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
+              envPodiumLedRef.current.emissiveIntensity,
+              0.14,
+              6,
+              delta
+            );
+          }
+          if (pergolaLightRef.current) {
+            pergolaLightRef.current.intensity = THREE.MathUtils.damp(
+              pergolaLightRef.current.intensity,
+              0.28,
+              6,
+              delta
+            );
+          }
+          (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
+            (nightPoints.material as THREE.PointsMaterial).opacity,
+            0,
+            6,
+            delta
+          );
+        } else if (mode === 'golden-hour') {
+          _targetSkyColor.set('#f5d5b0');
+          _targetZenithColor.set('#567eb5');
+          _targetHorizonColor.set('#f8ca94');
+          _targetFogColor.set('#f2cea4');
+          _targetSunColor.set('#fb923c');
+          _targetHemiSky.set('#fde68a');
+          _targetHemiGround.set('#847b60');
+          _targetGroundSurface.set('#8a8564');
+          dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 2.8, 6, delta);
+          hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.6, 6, delta);
+          fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.44, 6, delta);
+          scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.72, 6, delta);
+          dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 18, 5, delta);
+          dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 7.2, 5, delta);
+          ensureBloomComposer();
+          if (bloomPass) {
+            bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.06, 6, delta);
+            bloomPass.enabled = bloomPass.strength > 0.005;
+          }
+          skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
+            skyDome.material.uniforms.uSunGlow.value,
+            0.72,
+            6,
+            delta
+          );
+          if (envPodiumLedRef.current) {
+            envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
+              envPodiumLedRef.current.emissiveIntensity,
+              1.15,
+              6,
+              delta
+            );
+          }
+          if (pergolaLightRef.current) {
+            pergolaLightRef.current.intensity = THREE.MathUtils.damp(
+              pergolaLightRef.current.intensity,
+              0.95,
+              6,
+              delta
+            );
+          }
+          (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
+            (nightPoints.material as THREE.PointsMaterial).opacity,
+            0.35,
+            6,
+            delta
+          );
+        } else {
+          _targetSkyColor.set('#0b1120');
+          _targetZenithColor.set('#050914');
+          _targetHorizonColor.set('#142038');
+          _targetFogColor.set('#0f172a');
+          _targetSunColor.set('#60a5fa');
+          _targetHemiSky.set('#1e293b');
+          _targetHemiGround.set('#090d16');
+          _targetGroundSurface.set('#0b1322');
+          dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 0.65, 6, delta);
+          hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.38, 6, delta);
+          fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.28, 6, delta);
+          scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.42, 6, delta);
+          dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 7, 5, delta);
+          dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 14, 5, delta);
+          ensureBloomComposer();
+          if (bloomPass) {
+            bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.14, 6, delta);
+            bloomPass.enabled = bloomPass.strength > 0.005;
+          }
+          skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
+            skyDome.material.uniforms.uSunGlow.value,
+            0.12,
+            6,
+            delta
+          );
+          if (envPodiumLedRef.current) {
+            envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
+              envPodiumLedRef.current.emissiveIntensity,
+              2.1,
+              6,
+              delta
+            );
+          }
+          if (pergolaLightRef.current) {
+            pergolaLightRef.current.intensity = THREE.MathUtils.damp(
+              pergolaLightRef.current.intensity,
+              1.85,
+              6,
+              delta
+            );
+          }
+          (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
+            (nightPoints.material as THREE.PointsMaterial).opacity,
+            0.75,
+            6,
             delta
           );
         }
-        (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
-          (nightPoints.material as THREE.PointsMaterial).opacity,
-          0,
-          5,
-          delta
-        );
-      } else if (mode === 'golden-hour') {
-        _targetSkyColor.set('#f5d5b0');
-        _targetZenithColor.set('#567eb5');
-        _targetHorizonColor.set('#f8ca94');
-        _targetFogColor.set('#f2cea4');
-        _targetSunColor.set('#fb923c');
-        _targetHemiSky.set('#fde68a');
-        _targetHemiGround.set('#847b60');
-        _targetGroundSurface.set('#8a8564');
-        dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 2.75, 5, delta);
-        hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.56, 5, delta);
-        fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.38, 5, delta);
-        scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.72, 5, delta);
-        dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 18, 4, delta);
-        dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 7.2, 4, delta);
-        if (rectKeyLight) rectKeyLight.intensity = THREE.MathUtils.damp(rectKeyLight.intensity, 0.55, 5, delta);
-        if (rectRimLight) rectRimLight.intensity = THREE.MathUtils.damp(rectRimLight.intensity, 0.42, 5, delta);
-        if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.06, 5, delta);
-          bloomPass.enabled = bloomPass.strength > 0.005;
+
+        const colorAlpha = 1 - Math.exp(-6 * delta);
+        if (scene.background instanceof THREE.Color) {
+          scene.background.lerp(_targetSkyColor, colorAlpha);
         }
-        skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
-          skyDome.material.uniforms.uSunGlow.value,
-          0.72,
-          5,
-          delta
-        );
-        if (envPodiumLedRef.current) {
-          envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
-            envPodiumLedRef.current.emissiveIntensity,
-            1.15,
-            5,
-            delta
-          );
+        if (scene.fog instanceof THREE.Fog || scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.lerp(_targetFogColor, colorAlpha);
         }
-        if (pergolaLightRef.current) {
-          pergolaLightRef.current.intensity = THREE.MathUtils.damp(
-            pergolaLightRef.current.intensity,
-            0.95,
-            5,
-            delta
-          );
-        }
-        (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
-          (nightPoints.material as THREE.PointsMaterial).opacity,
-          0.35,
-          5,
-          delta
-        );
-      } else {
-        _targetSkyColor.set('#0b1120');
-        _targetZenithColor.set('#050914');
-        _targetHorizonColor.set('#142038');
-        _targetFogColor.set('#0f172a');
-        _targetSunColor.set('#60a5fa');
-        _targetHemiSky.set('#1e293b');
-        _targetHemiGround.set('#090d16');
-        _targetGroundSurface.set('#0b1322');
-        dirLight.intensity = THREE.MathUtils.damp(dirLight.intensity, 0.62, 5, delta);
-        hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, 0.36, 5, delta);
-        fillLight.intensity = THREE.MathUtils.damp(fillLight.intensity, 0.24, 5, delta);
-        scene.environmentIntensity = THREE.MathUtils.damp(scene.environmentIntensity, 0.42, 5, delta);
-        dirLight.position.x = THREE.MathUtils.damp(dirLight.position.x, 7, 4, delta);
-        dirLight.position.y = THREE.MathUtils.damp(dirLight.position.y, 14, 4, delta);
-        if (rectKeyLight) rectKeyLight.intensity = THREE.MathUtils.damp(rectKeyLight.intensity, 0.25, 5, delta);
-        if (rectRimLight) rectRimLight.intensity = THREE.MathUtils.damp(rectRimLight.intensity, 0.32, 5, delta);
-        if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.14, 5, delta);
-          bloomPass.enabled = bloomPass.strength > 0.005;
-        }
-        skyDome.material.uniforms.uSunGlow.value = THREE.MathUtils.damp(
-          skyDome.material.uniforms.uSunGlow.value,
-          0.12,
-          5,
-          delta
-        );
-        if (envPodiumLedRef.current) {
-          envPodiumLedRef.current.emissiveIntensity = THREE.MathUtils.damp(
-            envPodiumLedRef.current.emissiveIntensity,
-            2.1,
-            5,
-            delta
-          );
-        }
-        if (pergolaLightRef.current) {
-          pergolaLightRef.current.intensity = THREE.MathUtils.damp(
-            pergolaLightRef.current.intensity,
-            1.85,
-            5,
-            delta
-          );
-        }
-        (nightPoints.material as THREE.PointsMaterial).opacity = THREE.MathUtils.damp(
-          (nightPoints.material as THREE.PointsMaterial).opacity,
-          0.75,
-          5,
-          delta
-        );
+        (skyDome.material.uniforms.uZenithColor.value as THREE.Color).lerp(_targetZenithColor, colorAlpha);
+        (skyDome.material.uniforms.uHorizonColor.value as THREE.Color).lerp(_targetHorizonColor, colorAlpha);
+        (skyDome.material.uniforms.uGroundColor.value as THREE.Color).lerp(_targetHemiGround, colorAlpha);
+        (skyDome.material.uniforms.uSunColor.value as THREE.Color).lerp(_targetSunColor, colorAlpha);
+        (skyDome.material.uniforms.uSunDir.value as THREE.Vector3).copy(dirLight.position).normalize();
+        dirLight.color.lerp(_targetSunColor, colorAlpha);
+        hemiLight.color.lerp(_targetHemiSky, colorAlpha);
+        hemiLight.groundColor.lerp(_targetHemiGround, colorAlpha);
+        groundMat.color.lerp(_targetGroundSurface, 1 - Math.exp(-5 * delta));
+      }
+
+      if (mode === 'night-ambient') {
         nightPoints.rotation.y += delta * 0.025;
       }
 
-      const colorAlpha = 1 - Math.exp(-5 * delta);
-      if (scene.background instanceof THREE.Color) {
-        scene.background.lerp(_targetSkyColor, colorAlpha);
+      if (dirLight.position.distanceToSquared(_lastShadowSunPos) > 0.01) {
+        _lastShadowSunPos.copy(dirLight.position);
+        shadowDirtyRef.current = true;
       }
-      if (scene.fog instanceof THREE.Fog || scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.lerp(_targetFogColor, colorAlpha);
-      }
-      (skyDome.material.uniforms.uZenithColor.value as THREE.Color).lerp(_targetZenithColor, colorAlpha);
-      (skyDome.material.uniforms.uHorizonColor.value as THREE.Color).lerp(_targetHorizonColor, colorAlpha);
-      (skyDome.material.uniforms.uGroundColor.value as THREE.Color).lerp(_targetHemiGround, colorAlpha);
-      (skyDome.material.uniforms.uSunColor.value as THREE.Color).lerp(_targetSunColor, colorAlpha);
-      (skyDome.material.uniforms.uSunDir.value as THREE.Vector3).copy(dirLight.position).normalize();
-      dirLight.color.lerp(_targetSunColor, colorAlpha);
-      hemiLight.color.lerp(_targetHemiSky, colorAlpha);
-      hemiLight.groundColor.lerp(_targetHemiGround, colorAlpha);
-      groundMat.color.lerp(_targetGroundSurface, 1 - Math.exp(-4 * delta));
 
       controls.update();
 
-      // Measure actual scene/camera motion (auto-orbit, manual drag, camera glide, or cutaways)
-      // and seamlessly transition exterior shell cladding through our brand/architectural palette.
+      // Keep pan target cleanly inside architectural site bounds so house never disappears off-screen
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -9.5, 9.5);
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 6.0);
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -9.5, 11.5);
+
+      // Measure actual scene/camera motion and seamlessly cycle architectural palette when active
       const camTravel = camera.position.distanceTo(_prevCamPos);
       _prevCamPos.copy(camera.position);
       const isActivelyMoving =
         autoRotateRef.current ||
-        camTravel > 0.0008 ||
+        camTravel > 0.0005 ||
         isCameraGlidingRef.current ||
-        Math.abs(roofLiftCurrentRef.current - roofLiftTargetRef.current) > 0.005 ||
-        Math.abs(wallCutawayCurrentRef.current - wallCutawayTargetRef.current) > 0.005;
+        hasActiveDamping;
 
       if (autoPaletteCycleRef.current && wallMaterialsRef.current) {
         const targetRate = isActivelyMoving
@@ -1660,7 +1798,6 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           const idxA = Math.floor(palettePhaseRef.current) % paletteLen;
           const idxB = (idxA + 1) % paletteLen;
           const rawT = palettePhaseRef.current - Math.floor(palettePhaseRef.current);
-          // Cosine-smooth blend curve for seamless dwell & transition between swatches
           const smoothT = 0.5 - 0.5 * Math.cos(rawT * Math.PI);
 
           const swA = HERO_FINISH_SWATCHES[idxA];
@@ -1689,24 +1826,43 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         motionRateCurrentRef.current = THREE.MathUtils.damp(motionRateCurrentRef.current, 0, 5, delta);
       }
 
-      if (composer && !isSoftwareGl) {
+      if (shadowDirtyRef.current && renderer.shadowMap.enabled) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirtyRef.current = false;
+      }
+
+      // Bypass EffectComposer whenever bloom is inactive for dramatic GPU fill-rate savings
+      if (composer && bloomPass?.enabled && !isSoftwareGl) {
         composer.render();
       } else {
         renderer.render(scene, camera);
       }
 
-      scheduleNextFrame();
+      const keepAnimating =
+        isPointerActive ||
+        isCameraGlidingRef.current ||
+        hasActiveDamping ||
+        camTravel > 0.00025 ||
+        (autoRotateRef.current && !isSoftwareGl) ||
+        lightingTransitionFramesRef.current > 0;
+
+      if (keepAnimating) {
+        requestRender();
+      }
     };
 
-    scheduleNextFrame();
+    requestRender();
 
     return () => {
       isDisposed = true;
+      rafPending = false;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
       controls.removeEventListener('start', handleControlStart);
+      controls.removeEventListener('end', handleControlEnd);
+      controls.removeEventListener('change', handleControlChange);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
@@ -1719,9 +1875,6 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       pergolaLightRef.current = null;
       xrayGroupRef.current = null;
       landscapeRig.dispose();
-      travertineMaps.map.dispose();
-      travertineMaps.bumpMap.dispose();
-      travertineMaps.roughnessMap.dispose();
       pergolaPbr.dispose();
       pergolaTexturesRef.current = null;
       skyDome.geometry.dispose();
@@ -1797,16 +1950,19 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     built.frontWallGroup.position.z = wallCutawayCurrentRef.current;
     built.frontWallGroup.visible = wallCutawayCurrentRef.current < 1.75;
 
-    // Blender ArchViz Material & Sunlight Penetration Enhancement Pass
+    // Disable expensive full-scene dual-pass transmission while retaining crisp reflective float glass
     const glassMat = materials.glassMaterial;
     if (glassMat) {
+      glassMat.transmission = 0;
+      glassMat.thickness = 0;
+      glassMat.transparent = true;
       glassMat.roughness = 0.04;
       glassMat.metalness = 0.08;
-      glassMat.clearcoat = 1.0;
+      glassMat.clearcoat = 0.9;
       glassMat.clearcoatRoughness = 0.03;
       glassMat.reflectivity = 0.96;
       glassMat.envMapIntensity = 1.9;
-      glassMat.opacity = 0.42;
+      glassMat.opacity = 0.38;
       glassMat.needsUpdate = true;
     }
     materials.wallMaterial.clearcoat = Math.max(materials.wallMaterial.clearcoat || 0, 0.26);
@@ -1872,33 +2028,15 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       pt.color.set('#ffe4b5');
     });
 
-    // Build crisp architectural X-Ray edge wireframe overlay on key structural meshes
-    const xrayGroup = new THREE.Group();
-    xrayGroup.visible = wireframeOverlayRef.current;
-    const edgeMat = new THREE.LineBasicMaterial({
-      color: '#ea580c',
-      transparent: true,
-      opacity: 0.55,
-    });
-    built.rootGroup.updateMatrixWorld(true);
-    let edgeCount = 0;
-    built.rootGroup.traverse((child) => {
-      if (edgeCount > 45) return;
-      const mesh = child as THREE.Mesh;
-      if (mesh.isMesh && mesh.geometry && mesh.geometry.attributes?.position?.count < 6000) {
-        const edgeGeo = new THREE.EdgesGeometry(mesh.geometry, 28);
-        const line = new THREE.LineSegments(edgeGeo, edgeMat);
-        line.applyMatrix4(mesh.matrixWorld);
-        xrayGroup.add(line);
-        edgeCount++;
-      }
-    });
-    built.rootGroup.add(xrayGroup);
-    xrayGroupRef.current = xrayGroup;
-
     homeModelRef.current = built;
     scene.add(built.rootGroup);
-  }, [modelState, lightingMode, config]);
+    if (wireframeOverlayRef.current) {
+      const grp = ensureXrayOverlayBuilt();
+      if (grp) grp.visible = true;
+    }
+    shadowDirtyRef.current = true;
+    requestRenderRef.current();
+  }, [modelState, lightingMode, config, ensureXrayOverlayBuilt]);
 
   const isDarkAtmosphere = lightingMode === 'night-ambient';
 
@@ -1920,7 +2058,9 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       {/* Dedicated Empty WebGL Mount Container (never overwritten by React children) */}
       <div
         ref={canvasMountRef}
-        className="absolute inset-0 w-full h-full z-0"
+        className={`absolute inset-0 w-full h-full z-0 ${
+          dragMode === 'pan' ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'
+        }`}
         aria-label="Interactive 3D Modular Home WebGL Stage"
       />
 
@@ -1982,7 +2122,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
               isDarkAtmosphere ? 'text-slate-300' : 'text-gray-700'
             }`}
           >
-            Drag anywhere to orbit 360°, lift the roof to explore the interior, switch architectural finishes, or launch directly into the studio.
+            Drag to rotate 360°, right-drag or toggle Move to reposition the house, lift the roof, or launch the studio.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -2051,15 +2191,46 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         </div>
       </div>
 
-      {/* Top-Right Compact Utility Cluster (Camera Zoom + Reset + Active Spec Card) */}
+      {/* Top-Right Compact Utility Cluster (Rotate/Move + Zoom + Reset) */}
       <div className="pointer-events-none absolute top-5 right-4 sm:top-8 sm:right-8 z-20 flex flex-col items-end gap-2.5">
         <div
           className={`pointer-events-auto inline-flex items-center gap-1 p-1 rounded-xl border shadow-sm ${
             isDarkAtmosphere
-              ? 'bg-slate-900/92 border-slate-700 text-slate-200'
-              : 'bg-white/92 border-gray-200 text-gray-800'
+              ? 'bg-slate-900/95 border-slate-700 text-slate-200'
+              : 'bg-white/95 border-gray-200 text-gray-800'
           }`}
         >
+          <button
+            type="button"
+            onClick={() => setDragMode('rotate')}
+            title="Left-drag rotates 360° (right-drag moves)"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              dragMode === 'rotate'
+                ? 'bg-orange-600 text-white'
+                : isDarkAtmosphere
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-gray-100 text-gray-700'
+            }`}
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Rotate</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDragMode('pan')}
+            title="Drag anywhere to move/reposition the house"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              dragMode === 'pan'
+                ? 'bg-orange-600 text-white'
+                : isDarkAtmosphere
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-gray-100 text-gray-700'
+            }`}
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span>Move</span>
+          </button>
+          <span className={`w-px h-4 mx-0.5 ${isDarkAtmosphere ? 'bg-slate-700' : 'bg-gray-200'}`} />
           <button
             type="button"
             onClick={() => handleStepZoom(0.84)}
@@ -2077,6 +2248,15 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
             className="p-2 rounded-lg hover:bg-orange-500/15 hover:text-orange-600 transition-colors cursor-pointer"
           >
             <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => applyCameraPreset('showcase', { autoLiftRoof: false })}
+            title="Center & Reset Camera"
+            aria-label="Center and Reset Camera"
+            className="p-2 rounded-lg hover:bg-orange-500/15 hover:text-orange-600 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
           </button>
           <button
             type="button"

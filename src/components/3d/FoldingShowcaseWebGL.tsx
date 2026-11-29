@@ -1183,6 +1183,7 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const rigRef = useRef<KinematicRig | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
+  const shadowDirtyRef = useRef<boolean>(true);
   const isSoftwareGlRef = useRef<boolean>(false);
   const activeSpecRef = useRef<FoldableModelSpec>(activeSpec);
   activeSpecRef.current = activeSpec;
@@ -1193,8 +1194,32 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
     holdTimer: 0.6,
   });
 
-  // Mount Three.js WebGL context once with architectural plinth, realistic background trees, & on-demand loop
+  const [shouldInitWebGL, setShouldInitWebGL] = useState<boolean>(false);
+
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container || shouldInitWebGL) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 450) {
+      setShouldInitWebGL(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldInitWebGL(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '450px 0px', threshold: 0.01 }
+    );
+    io.observe(container);
+    return () => io.disconnect();
+  }, [shouldInitWebGL]);
+
+  // Mount Three.js WebGL context once near viewport
+  useEffect(() => {
+    if (!shouldInitWebGL) return;
     const container = containerRef.current;
     const mountEl = canvasMountRef.current;
     if (!container || !mountEl) return;
@@ -1233,10 +1258,11 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(w, h);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -1336,6 +1362,9 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
     };
     requestRenderRef.current = requestRender;
 
+    let holdWakeTimerId = 0;
+    shadowDirtyRef.current = true;
+
     const tick = () => {
       rafPending = false;
       if (isDisposed || !isInView) return;
@@ -1345,10 +1374,12 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
       lastTime = now;
 
       const st = animStateRef.current;
+      let isMoving = false;
 
       if (st.holdTimer > 0) {
         st.holdTimer = Math.max(0, st.holdTimer - delta);
       } else {
+        isMoving = true;
         const rate = 0.18;
         const nextP = st.progress + st.direction * rate * delta;
         if (st.direction === 1 && nextP >= 1) {
@@ -1368,10 +1399,23 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
         applyFoldProgress(rigRef.current, st.progress);
       }
 
-      controls.update();
+      const controlsChanged = controls.update();
+      if (renderer.shadowMap.enabled && (isMoving || shadowDirtyRef.current)) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirtyRef.current = false;
+      }
       renderer.render(scene, camera);
 
-      scheduleTick();
+      if (isMoving || controlsChanged) {
+        scheduleTick();
+      } else if (st.holdTimer > 0) {
+        window.clearTimeout(holdWakeTimerId);
+        const holdMs = Math.max(50, Math.round(st.holdTimer * 1000));
+        holdWakeTimerId = window.setTimeout(() => {
+          animStateRef.current.holdTimer = 0;
+          requestRender();
+        }, holdMs);
+      }
     };
 
     controls.addEventListener('change', requestRender);
@@ -1421,6 +1465,7 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
       rafPending = false;
       cancelAnimationFrame(timerId);
       clearTimeout(timerId);
+      clearTimeout(holdWakeTimerId);
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
       controls.removeEventListener('change', requestRender);
@@ -1437,10 +1482,11 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
       rendererRef.current = null;
       controlsRef.current = null;
     };
-  }, []);
+  }, [shouldInitWebGL]);
 
   // Rebuild articulated home whenever footprint changes
   useEffect(() => {
+    if (!shouldInitWebGL) return;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -1485,8 +1531,9 @@ export const FoldingShowcaseWebGL: React.FC<FoldingShowcaseWebGLProps> = ({
       controls.update();
     }
 
+    shadowDirtyRef.current = true;
     requestRenderRef.current();
-  }, [activeSpec]);
+  }, [shouldInitWebGL, activeSpec]);
 
   return (
     <div

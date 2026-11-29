@@ -7,6 +7,17 @@ export interface RealisticLandscapeRig {
   dispose: () => void;
 }
 
+const TREE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+
+function getCachedTreeTex(key: string, factory: () => THREE.CanvasTexture): THREE.CanvasTexture {
+  const existing = TREE_TEX_CACHE.get(key);
+  if (existing) return existing;
+  const created = factory();
+  created.userData.__cachedProcedural = true;
+  TREE_TEX_CACHE.set(key, created);
+  return created;
+}
+
 // Deterministic seeded PRNG so landscape framing is art-directed every mount
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -599,10 +610,20 @@ export function buildRealisticArchitecturalLandscape(
   const rand = mulberry32(202611);
   const windUniform = { value: 0 };
 
-  const { map: barkTex, bumpMap: barkBumpTex } = createFurrowedBarkMaps(maxAnisotropy);
-  const broadleafTex = createBroadleafSprayTexture(maxAnisotropy);
-  const coniferTex = createConiferNeedleTexture(maxAnisotropy);
-  const treeShadowTex = createSoftShadowDiscTexture();
+  let barkTex = TREE_TEX_CACHE.get('bark-map');
+  let barkBumpTex = TREE_TEX_CACHE.get('bark-bump');
+  if (!barkTex || !barkBumpTex) {
+    const maps = createFurrowedBarkMaps(maxAnisotropy);
+    maps.map.userData.__cachedProcedural = true;
+    maps.bumpMap.userData.__cachedProcedural = true;
+    TREE_TEX_CACHE.set('bark-map', maps.map);
+    TREE_TEX_CACHE.set('bark-bump', maps.bumpMap);
+    barkTex = maps.map;
+    barkBumpTex = maps.bumpMap;
+  }
+  const broadleafTex = getCachedTreeTex('broadleaf-spray', () => createBroadleafSprayTexture(maxAnisotropy));
+  const coniferTex = getCachedTreeTex('conifer-needle', () => createConiferNeedleTexture(maxAnisotropy));
+  const treeShadowTex = getCachedTreeTex('tree-shadow-disc', () => createSoftShadowDiscTexture());
 
   const barkMat = new THREE.MeshStandardMaterial({
     map: barkTex,
@@ -642,8 +663,8 @@ export function buildRealisticArchitecturalLandscape(
     opacity: 0.72,
   });
 
-  // 1. Broadleaf Foreground/Midground Perimeter Grove (18 botanical trees with grounded shadows)
-  const broadleafCount = 18;
+  // 1. Broadleaf Foreground/Midground Perimeter Grove (12 botanical trees with grounded shadows)
+  const broadleafCount = 12;
   const { skeletonGeo, foliageGeo } = buildBroadleafSkeletonAndCrown(rand);
   const broadleafTrunks = new THREE.InstancedMesh(skeletonGeo, barkMat, broadleafCount);
   const broadleafCrowns = new THREE.InstancedMesh(foliageGeo, broadleafMat, broadleafCount);
@@ -693,8 +714,8 @@ export function buildRealisticArchitecturalLandscape(
   broadleafShadows.computeBoundingSphere();
   group.add(broadleafShadows, broadleafTrunks, broadleafCrowns);
 
-  // 2. Tall Evergreen Architectural Backdrop Pines along outer ridge (14 stately conifers)
-  const pineCount = 14;
+  // 2. Tall Evergreen Architectural Backdrop Pines along outer ridge (10 stately conifers)
+  const pineCount = 10;
   const { trunkGeo: pineTrunkGeo, boughGeo: pineBoughGeo } = buildEvergreenSkylineTree(rand);
   const pineTrunks = new THREE.InstancedMesh(pineTrunkGeo, barkMat, pineCount);
   const pineBoughs = new THREE.InstancedMesh(pineBoughGeo, coniferMat, pineCount);
@@ -830,11 +851,6 @@ export function buildRealisticArchitecturalLandscape(
     treeShadowGeo.dispose();
     grassTuftGeo.dispose();
     rockGeo.dispose();
-    barkTex.dispose();
-    barkBumpTex.dispose();
-    broadleafTex.dispose();
-    coniferTex.dispose();
-    treeShadowTex.dispose();
     barkMat.dispose();
     broadleafMat.dispose();
     coniferMat.dispose();
