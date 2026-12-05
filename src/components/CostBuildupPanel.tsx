@@ -7,6 +7,9 @@ import {
   GLAZING_OPTIONS,
   INTERIOR_DOOR_OPTIONS,
   BATHROOM_DOOR_OPTIONS,
+  CURTAIN_STYLE_OPTIONS,
+  VENETIAN_BLIND_COLORS,
+  getContainerWindowsExtraCost,
 } from '../data/options';
 import { formatCurrency as formatCurrencyUtil } from '../utils/currency';
 import { getItemPriceForModel, getItemUnitSpec } from '../utils/pricingCalculator';
@@ -145,25 +148,33 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
     (addon: any) => state[addon.id] && addon.isAvailable !== false && addon.isActive !== false
   );
 
+  const isShippingContainer =
+    state.modelId.includes('shipping-container') ||
+    currentModel?.series === 'shipping-container';
+
   const isExpandableHouse =
-    state.modelId.includes('expandable') ||
-    state.modelId.includes('20ft') ||
-    state.modelId.includes('30ft') ||
-    state.modelId.includes('40ft') ||
-    currentModel?.series === 'expandable';
+    !isShippingContainer &&
+    (state.modelId.includes('expandable') ||
+      state.modelId.includes('20ft') ||
+      state.modelId.includes('30ft') ||
+      state.modelId.includes('40ft') ||
+      currentModel?.series === 'expandable');
+
+  const isFloorPlanEligible = isExpandableHouse || isShippingContainer;
 
   const floorPlanList =
     config.floorPlanOptions && config.floorPlanOptions.length > 0
       ? config.floorPlanOptions
       : FLOOR_PLAN_OPTIONS;
-  const floorPlanOpt = isExpandableHouse && state.floorPlan
+  const floorPlanOpt = isFloorPlanEligible && state.floorPlan
     ? floorPlanList.find((f: any) => f.id === state.floorPlan)
     : null;
   const floorPlanPrice = floorPlanOpt ? getItemPriceForModel(floorPlanOpt, state.modelId, config.models) : 0;
 
   const intDoorPrice = getItemPriceForModel(intDoorOpt, state.modelId, config.models);
   const bathDoorPrice = getItemPriceForModel(bathDoorOpt, state.modelId, config.models);
-  const winPrice = getItemPriceForModel(winOpt, state.modelId, config.models);
+  const containerWinExtra = getContainerWindowsExtraCost(state);
+  const winPrice = getItemPriceForModel(winOpt, state.modelId, config.models) + containerWinExtra;
   const entrancePrice = getItemPriceForModel(entranceOpt, state.modelId, config.models);
 
   // Calculate Subtotal & Total
@@ -172,7 +183,7 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
     getItemPriceForModel(intWallOpt, state.modelId, config.models) +
     floorPlanPrice +
     entrancePrice +
-    (winOpt && entranceOpt && winOpt.id !== entranceOpt.id ? winPrice : 0) +
+    (winOpt && entranceOpt && winOpt.id !== entranceOpt.id ? winPrice : containerWinExtra) +
     intDoorPrice +
     bathDoorPrice +
     getItemPriceForModel(lightOpt, state.modelId, config.models) +
@@ -342,8 +353,8 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
               </span>
             </div>
 
-            {/* Double-Wing Floor Plan Layout */}
-            {isExpandableHouse && floorPlanOpt && (
+            {/* Floor Plan Layout (Expandable & Container Series) */}
+            {isFloorPlanEligible && floorPlanOpt && (
               <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-blue-50/50 border border-blue-200/80">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-5 h-5 rounded-lg bg-blue-100 flex items-center justify-center shrink-0">
@@ -352,7 +363,9 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
                   <div className="min-w-0">
                     <div className="font-semibold text-gray-900 leading-tight truncate">{floorPlanOpt.name}</div>
                     <div className="text-[10px] text-blue-900/70 font-medium truncate">
-                      Floor plan · {floorPlanOpt.bedrooms} Bed, {floorPlanOpt.bathrooms} Bath
+                      {floorPlanOpt.bedrooms === 0
+                        ? 'Floor plan · Base Option (Shell)'
+                        : `Floor plan · ${floorPlanOpt.bedrooms} Bed, ${floorPlanOpt.bathrooms} Bath`}
                     </div>
                   </div>
                 </div>
@@ -367,12 +380,15 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
                       onClick={() =>
                         onStateChange((prev) => ({
                           ...prev,
-                          floorPlan: '2-bed-1-bath',
-                          bedroomLayout: '2-bedroom',
+                          floorPlan: isShippingContainer ? 'container-base-shell' : '2-bed-1-bath',
+                          bedroomLayout: isShippingContainer ? 'base-shell' : '2-bedroom',
+                          ...(isShippingContainer
+                            ? { hasLuxuryBathPod: false, hasKitchenetteModule: false }
+                            : {}),
                         }))
                       }
                       className="text-gray-400 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-                      title="Revert to standard 2-Bed layout"
+                      title={isShippingContainer ? 'Revert to Base Option ($0)' : 'Revert to standard 2-Bed layout'}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -402,7 +418,7 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
                     onClick={() =>
                       onStateChange((prev) => ({
                         ...prev,
-                        wallCladding: 'fluoro-white',
+                        wallCladding: isShippingContainer ? 'brand-10apples-lime' : 'fluoro-white',
                       }))
                     }
                     className="text-gray-400 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer shrink-0"
@@ -758,6 +774,15 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
               const unitSpec = getItemUnitSpec(addon, state.modelId);
               const isDefaultModule = addon.id === 'hasLuxuryBathPod' || addon.id === 'hasKitchenetteModule';
 
+              const curtainStyleOpt =
+                addon.id === 'hasCurtains'
+                  ? CURTAIN_STYLE_OPTIONS.find((c) => c.id === (state.curtainStyle || 'sheer-linen-curtain'))
+                  : null;
+              const venetianColorOpt =
+                curtainStyleOpt?.id === 'venetian-blind'
+                  ? VENETIAN_BLIND_COLORS.find((v) => v.id === (state.venetianBlindColor || 'natural-oak'))
+                  : null;
+
               return (
                 <div
                   key={addon.id}
@@ -765,7 +790,11 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-gray-900 truncate">{addon.name}</span>
+                      <span className="font-semibold text-gray-900 truncate">
+                        {curtainStyleOpt
+                          ? `Curtains · ${curtainStyleOpt.name}${venetianColorOpt ? ` (${venetianColorOpt.name})` : ''}`
+                          : addon.name}
+                      </span>
                       {unitSpec.sizeLabel && (
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-orange-100 text-orange-800 shrink-0">
                           {unitSpec.sizeLabel}
@@ -777,7 +806,9 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-gray-400 truncate">{addon.category}</div>
+                    <div className="text-[10px] text-gray-400 truncate">
+                      {curtainStyleOpt ? curtainStyleOpt.subtitle : addon.category}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="font-mono font-bold text-gray-900">
@@ -802,7 +833,7 @@ export const CostBuildupPanel: React.FC<CostBuildupPanelProps> = React.memo(({
             })}
 
             {/* Notification & Quick Re-add if Bath Pod or Kitchenette was removed */}
-            {isExpandableHouse && (!state.hasLuxuryBathPod || !state.hasKitchenetteModule) && (
+            {isFloorPlanEligible && (!state.hasLuxuryBathPod || !state.hasKitchenetteModule) && (
               <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/90 text-xs flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2 text-amber-900">
                   <span className="text-[10px] font-black uppercase tracking-wider truncate">

@@ -18,12 +18,14 @@ export type HomeModelId =
   | 'space-capsule-d9'
   | 'folding-z-type-20ft'
   | 'fast-assembly-20ft'
+  | 'shipping-container-20ft'
+  | 'shipping-container-40ft'
   | string;
 
 export interface ModelSpecification {
   id: HomeModelId;
   name: string;
-  series?: 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding';
+  series?: 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding' | 'shipping-container';
   tagline: string;
   sqft: number;
   areaM2?: number;
@@ -55,6 +57,12 @@ export interface ModelSpecification {
 }
 
 export type WallCladdingId =
+  // --- Traditional Container Exterior Brand Wrap & Fluted Cladding Palettes ---
+  | 'brand-10apples-lime'
+  | 'fluted-antracite'
+  | 'fluted-walnut'
+  | 'fluted-oak'
+  | 'fluted-pale-oak'
   // --- 12 Factory Catalog Exterior Finishes ---
   | 'wenge'
   | 'big-eye-wood'
@@ -88,6 +96,9 @@ export type WallCladdingId =
   | 'aviation-silver'
   | 'deep-forest-green'
   | 'peechit-navy'
+  | 'corten-oxide'
+  | 'cargo-navy'
+  | 'industrial-olive'
   | string;
 
 export type GlazingId =
@@ -105,6 +116,24 @@ export type GlazingId =
   | 'low-e-bronze'
   | 'floor-ceiling-curtain'
   | string;
+
+export type ContainerWindowSize =
+  | 'none'
+  | 'compact'
+  | 'standard'
+  | 'wide'
+  | 'panoramic';
+
+export interface ContainerWindowsConfig {
+  frontLeft: ContainerWindowSize;
+  frontCenter?: ContainerWindowSize;
+  frontRight: ContainerWindowSize;
+  backLeft: ContainerWindowSize;
+  backCenter?: ContainerWindowSize;
+  backRight: ContainerWindowSize;
+  sideLeft: ContainerWindowSize;
+  sideRight?: ContainerWindowSize;
+}
 
 export type InteriorDoorId =
   | 'room-solid-flush-oak'
@@ -141,6 +170,19 @@ export type ElectricalTierId =
   | 'smart-iot-200a'
   | 'off-grid-hybrid'
   | string;
+
+export type CurtainStyleId =
+  | 'venetian-blind'
+  | 'sheer-linen-curtain'
+  | 'blackout-drapery'
+  | 'dual-sheer-blackout'
+  | 'roman-linen-shade';
+
+export type VenetianBlindColorId =
+  | 'natural-oak'
+  | 'white'
+  | 'walnut'
+  | 'charcoal';
 
 export type FlooringId =
   // 1. Wood Grain (4 designs)
@@ -269,6 +311,10 @@ export type FloorPlanId =
   | '1-bed-grand-dining' // 1 bedrooms / 1 restroom / 1 living room (Grand Dining & Great Room)
   | '1-bed-studio-suite' // 1 bedrooms / 1 restroom / 1 living room (Chef Kitchen & Workstation)
   | '4-bed-quad-suite' // 4 bedrooms / 1 restroom (Quad Private Suites)
+  | 'container-base-shell' // Base Option ($0): Traditional empty insulated ISO shipping container shell
+  | 'container-1bed-studio' // 1 bedroom / 1 bath / galley kitchenette container layout
+  | 'container-1bed-lounge' // 1 bedroom / 1 bath / full living lounge container layout
+  | 'container-2bed-split' // 2 bedrooms / 1 bath split suite container layout
   | string;
 
 export interface FloorPlanOption {
@@ -314,6 +360,7 @@ export interface CustomizationState {
   hasSolarBattery6kw?: boolean;
   hasSolarBattery10kw?: boolean;
   hasExteriorPergolaDeck: boolean;
+  hasPatioDeck?: boolean;
   hasBioDigester: boolean;
   hasSmartDoorLock: boolean;
   hasElectricBlinds: boolean;
@@ -327,11 +374,16 @@ export interface CustomizationState {
   hasSkylight?: boolean;
   hasProjectionScreen?: boolean;
   hasLivingSofa?: boolean;
+  hasRelaxationChair?: boolean;
+  hasCurtains?: boolean;
+  curtainStyle?: CurtainStyleId;
+  venetianBlindColor?: VenetianBlindColorId;
   hasWardrobe?: boolean;
   hasTvConsole?: boolean;
   isFoldedTransportMode?: boolean;
-  bedroomLayout?: '1-bedroom' | '2-bedroom' | '3-bedroom' | '4-bedroom';
+  bedroomLayout?: 'base-shell' | '1-bedroom' | '2-bedroom' | '3-bedroom' | '4-bedroom';
   duplexLevelView?: 'both' | 'ground' | 'upper';
+  containerWindows?: ContainerWindowsConfig;
   [key: string]: any;
 }
 
@@ -342,6 +394,7 @@ export interface CustomizationOptionItem<T extends string> {
   price: number;
   category: string;
   color?: string;
+  image?: string;
   badge?: string;
   specDetail?: string;
   priceByModel?: Record<string, number>;
@@ -360,6 +413,7 @@ export interface AddonOptionItem {
     | 'hasSolarBattery6kw'
     | 'hasSolarBattery10kw'
     | 'hasExteriorPergolaDeck'
+    | 'hasPatioDeck'
     | 'hasBioDigester'
     | 'hasSmartDoorLock'
     | 'hasElectricBlinds'
@@ -372,6 +426,8 @@ export interface AddonOptionItem {
     | 'hasSkylight'
     | 'hasProjectionScreen'
     | 'hasLivingSofa'
+    | 'hasRelaxationChair'
+    | 'hasCurtains'
     | 'hasWardrobe'
     | 'hasTvConsole'
   > | string;

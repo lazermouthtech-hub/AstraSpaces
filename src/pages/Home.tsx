@@ -87,12 +87,17 @@ const DEFAULT_SPEC_STATE: CustomizationState = {
   hasLuxuryBathPod: true,
   hasLuxuryBedSuite: false,
   hasLivingSofa: false,
+  hasRelaxationChair: false,
+  hasCurtains: false,
+  curtainStyle: 'sheer-linen-curtain',
+  venetianBlindColor: 'natural-oak',
   hasHvacMiniSplit: false,
   hasAirConditionerUnit: false,
   hasSolarBattery3kw: false,
   hasSolarBattery6kw: false,
   hasSolarBattery10kw: false,
   hasExteriorPergolaDeck: false,
+  hasPatioDeck: false,
   hasBioDigester: false,
   hasSmartDoorLock: false,
   hasElectricBlinds: false,
@@ -134,10 +139,11 @@ export default function Home() {
   const [estimatorBath, setEstimatorBath] = useState<boolean>(true);
   const [estimatorKitchen, setEstimatorKitchen] = useState<boolean>(true);
   const [estimatorHvac, setEstimatorHvac] = useState<boolean>(true);
+  const [estimatorPatio, setEstimatorPatio] = useState<boolean>(false);
   const [estimatorDeck, setEstimatorDeck] = useState<boolean>(false);
 
   // Model series filter on homepage
-  const [homeModelFilter, setHomeModelFilter] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding'>('all');
+  const [homeModelFilter, setHomeModelFilter] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding' | 'shipping-container'>('all');
 
   // Selected bedroom layout (1, 2, 3, or 4 bedrooms) for customizable 20FT / 30FT / 40FT expandable houses
   const [selectedBedroomsByModel, setSelectedBedroomsByModel] = useState<Record<string, 1 | 2 | 3 | 4>>({
@@ -239,6 +245,7 @@ export default function Home() {
       if (homeModelFilter === 'apple-cabin') return m.series === 'apple-cabin' || m.id === 'studio' || m.id === 'one-bedroom' || m.id === 'two-bedroom' || m.id.includes('apple');
       if (homeModelFilter === 'space-capsule') return m.series === 'space-capsule' || m.id.includes('space-capsule');
       if (homeModelFilter === 'folding') return m.series === 'folding' || m.id.includes('folding') || m.id.includes('assembly');
+      if (homeModelFilter === 'shipping-container') return m.series === 'shipping-container' || m.id.includes('shipping-container');
       return true;
     });
   }, [publicModels, homeModelFilter]);
@@ -399,12 +406,14 @@ export default function Home() {
     const bathPod = config.addons?.find((a: any) => a.id === 'hasLuxuryBathPod')?.price || 7800;
     const kitchenPod = config.addons?.find((a: any) => a.id === 'hasKitchenetteModule')?.price || 6200;
     const hvac = config.addons?.find((a: any) => a.id === 'hasHvacMiniSplit')?.price || 2400;
-    const deck = config.addons?.find((a: any) => a.id === 'hasExteriorPergolaDeck')?.price || 3800;
+    const patio = config.addons?.find((a: any) => a.id === 'hasPatioDeck')?.price || 1900;
+    const deck = config.addons?.find((a: any) => a.id === 'hasExteriorPergolaDeck')?.price || 2100;
 
     let total = base + wallPrice;
     if (estimatorBath) total += bathPod;
     if (estimatorKitchen) total += kitchenPod;
     if (estimatorHvac) total += hvac;
+    if (estimatorPatio) total += patio;
     if (estimatorDeck) total += deck;
 
     // Apply dashboard markup if set
@@ -413,7 +422,7 @@ export default function Home() {
     }
 
     return total;
-  }, [config, estimatorModelId, estimatorWall, estimatorBath, estimatorKitchen, estimatorHvac, estimatorDeck]);
+  }, [config, estimatorModelId, estimatorWall, estimatorBath, estimatorKitchen, estimatorHvac, estimatorPatio, estimatorDeck]);
 
   const estimatorConfiguratorUrl = useMemo(() => {
     const params = new URLSearchParams();
@@ -422,9 +431,10 @@ export default function Home() {
     params.set('bath', estimatorBath ? '1' : '0');
     params.set('kitchen', estimatorKitchen ? '1' : '0');
     params.set('hvac', estimatorHvac ? '1' : '0');
+    params.set('patio', estimatorPatio ? '1' : '0');
     params.set('deck', estimatorDeck ? '1' : '0');
     return `/configurator?${params.toString()}`;
-  }, [estimatorModelId, estimatorWall, estimatorBath, estimatorKitchen, estimatorHvac, estimatorDeck]);
+  }, [estimatorModelId, estimatorWall, estimatorBath, estimatorKitchen, estimatorHvac, estimatorPatio, estimatorDeck]);
 
   const faqs = [
     {
@@ -716,13 +726,13 @@ export default function Home() {
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto mb-12 space-y-4">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-200 text-gray-800 text-xs font-bold uppercase tracking-wider">
-              <span>Modular Catalog · 4 Distinct Modular Series</span>
+              <span>Modular Catalog · 5 Distinct Modular Series</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-black text-gray-950 tracking-tight">
               Engineered Modular Architectural Lineup
             </h2>
             <p className="text-base text-gray-600">
-              Explore precision expandable houses, iconic rounded apple cabins, futuristic space capsules, and fast-folding containers built on Q235 galvanized steel.
+              Explore precision expandable houses, traditional ISO shipping containers, iconic rounded apple cabins, futuristic space capsules, and fast-folding units.
             </p>
 
             {/* Model Series Filter Tabs */}
@@ -730,6 +740,7 @@ export default function Home() {
               {[
                 { id: 'all', label: 'All Houses' },
                 { id: 'expandable', label: 'Expandable Houses' },
+                { id: 'shipping-container', label: 'Shipping Containers' },
                 { id: 'apple-cabin', label: 'Apple Cabins' },
                 { id: 'space-capsule', label: 'Space Capsules' },
                 { id: 'folding', label: 'Folding Containers' },
@@ -910,6 +921,8 @@ export default function Home() {
                             <span className="font-bold text-gray-900 text-right">
                               {supportsCustomBedrooms
                                 ? `1–4 Beds (Custom) · ${model.bathrooms} Bath`
+                                : model.series === 'shipping-container' || model.id?.includes('shipping-container')
+                                ? `Base Shell / 1–2 Beds Custom`
                                 : `${model.bedrooms} Bed · ${model.bathrooms} Bath`}
                             </span>
                           </div>
@@ -1514,17 +1527,35 @@ export default function Home() {
                     <div className="flex items-center gap-3">
                       <input
                         type="checkbox"
+                        checked={estimatorPatio}
+                        onChange={(e) => setEstimatorPatio(e.target.checked)}
+                        className="w-4 h-4 accent-orange-600 rounded"
+                      />
+                      <div>
+                        <div className="text-xs font-bold text-gray-900">Front Entry Composite Patio Deck</div>
+                        <div className="text-[11px] text-gray-500">WPC decking, steps, glass rail &amp; seating</div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-gray-700">
+                      +{formatCurrency(1900, config.currency)}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 hover:bg-gray-50 cursor-pointer">
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
                         checked={estimatorDeck}
                         onChange={(e) => setEstimatorDeck(e.target.checked)}
                         className="w-4 h-4 accent-orange-600 rounded"
                       />
                       <div>
-                        <div className="text-xs font-bold text-gray-900">Exterior Aluminum Pergola &amp; Deck</div>
-                        <div className="text-[11px] text-gray-500">Composite decking with overhead louvers</div>
+                        <div className="text-xs font-bold text-gray-900">Exterior Aluminum Louvered Pergola</div>
+                        <div className="text-[11px] text-gray-500">Powder-coated canopy with sun louvers</div>
                       </div>
                     </div>
                     <span className="text-xs font-mono font-bold text-gray-700">
-                      +{formatCurrency(3800, config.currency)}
+                      +{formatCurrency(2100, config.currency)}
                     </span>
                   </label>
                 </div>

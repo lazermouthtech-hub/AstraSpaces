@@ -41,6 +41,10 @@ export function isExpandableModelId(modelId: string): boolean {
   return modelId.includes('expandable');
 }
 
+export function isShippingContainerModelId(modelId: string): boolean {
+  return modelId.includes('shipping-container');
+}
+
 export function getExpandableDimensions(modelId: string): {
   isExpandable: boolean;
   is10ft: boolean;
@@ -53,15 +57,26 @@ export function getExpandableDimensions(modelId: string): {
   wingWidth: number;
 } {
   const isExpandable = isExpandableModelId(modelId);
+  const isContainer = isShippingContainerModelId(modelId);
   const is10ft = modelId.includes('10ft');
   const is30ft = modelId.includes('30ft');
   const is40ft = modelId.includes('40ft');
-  const is20ft = !is10ft && !is30ft && !is40ft && isExpandable;
+  const is20ft = !is10ft && !is30ft && !is40ft && (isExpandable || isContainer);
 
   const coreWidth = 2.2;
-  const deployedWidth = is10ft || is20ft ? 5.9 : 6.4;
-  const houseDepth = is10ft ? 3.1 : is20ft ? 6.4 : is30ft ? 9.0 : 11.8;
-  const wingWidth = (deployedWidth - coreWidth) / 2;
+  const deployedWidth = isContainer
+    ? (is40ft ? 12.19 : 6.06)
+    : (is10ft || is20ft ? 5.9 : 6.4);
+  const houseDepth = isContainer
+    ? 2.44
+    : is10ft
+    ? 3.1
+    : is20ft
+    ? 6.4
+    : is30ft
+    ? 9.0
+    : 11.8;
+  const wingWidth = isContainer ? 0 : (deployedWidth - coreWidth) / 2;
 
   return {
     isExpandable,
@@ -90,6 +105,7 @@ export function getExpandableHouseMeta(state: CustomizationState): ExpandableHou
     wingWidth,
   } = dims;
 
+  const isContainer = isShippingContainerModelId(state.modelId);
   const wallT = 0.12;
   const zRear = -houseDepth / 2 + wallT;
   const zFront = houseDepth / 2 - wallT;
@@ -99,7 +115,7 @@ export function getExpandableHouseMeta(state: CustomizationState): ExpandableHou
   const rightWingCenterX = coreWidth / 2 + wingWidth / 2;
 
   const floorY = 0.15;
-  const eyeY = is10ft ? 1.40 : 1.46;
+  const eyeY = isContainer ? 1.50 : is10ft ? 1.40 : 1.46;
 
   const bounds: ExpandableInteriorBounds = {
     minX: leftWallX + 0.30,
@@ -107,10 +123,75 @@ export function getExpandableHouseMeta(state: CustomizationState): ExpandableHou
     minZ: zRear + 0.30,
     maxZ: zFront - 0.30,
     minY: 1.15,
-    maxY: 2.05,
+    maxY: isContainer ? 2.35 : 2.05,
     floorY,
     eyeY,
   };
+
+  if (isContainer) {
+    const cPlan: FloorPlanId = (state.floorPlan as FloorPlanId) || 'container-base-shell';
+    const effectiveContPlan: FloorPlanId =
+      !is40ft && cPlan === 'container-2bed-split' ? 'container-1bed-studio' : cPlan;
+    const halfL = deployedWidth / 2;
+    const waypoints: ExpandableRoomWaypoint[] = [
+      {
+        id: 'entrance',
+        label: effectiveContPlan === 'container-base-shell' ? 'Container Shell' : 'Main Entry',
+        shortLabel: effectiveContPlan === 'container-base-shell' ? 'Shell' : 'Entry',
+        category: 'hall',
+        pos: [is40ft ? -0.10 : 0.30, eyeY, 0.55],
+        lookAt: [is40ft ? 1.50 : 1.75, 1.10, -0.35],
+      },
+    ];
+    if (effectiveContPlan !== 'container-base-shell') {
+      waypoints.push({
+        id: 'bedroom-1',
+        label: 'Bedroom 1',
+        shortLabel: 'Bed 1',
+        category: 'bedroom',
+        pos: [is40ft ? -3.45 : -1.15, eyeY, 0.62],
+        lookAt: [is40ft ? -4.85 : -2.25, 0.85, -0.35],
+      });
+      if (state.hasLuxuryBathPod !== false) {
+        waypoints.push({
+          id: 'bathroom',
+          label: 'Toilet & Bath',
+          shortLabel: 'Bath',
+          category: 'bath',
+          pos: [is40ft ? -1.80 : 0.35, eyeY, 0.58],
+          lookAt: [is40ft ? -1.85 : 0.29, 0.96, -0.75],
+        });
+      }
+      if (state.hasKitchenetteModule !== false) {
+        waypoints.push({
+          id: 'kitchen',
+          label: 'Galley Kitchen',
+          shortLabel: 'Kitchen',
+          category: 'kitchen',
+          pos: [is40ft ? 1.70 : 1.95, eyeY, 0.25],
+          lookAt: [is40ft ? 1.70 : 2.05, 0.96, -0.82],
+        });
+      }
+      if (effectiveContPlan === 'container-2bed-split') {
+        waypoints.push({
+          id: 'bedroom-2',
+          label: 'Bedroom 2',
+          shortLabel: 'Bed 2',
+          category: 'bedroom',
+          pos: [3.55, eyeY, 0.62],
+          lookAt: [halfL - 1.05, 0.85, -0.35],
+        });
+      }
+    }
+    return {
+      ...dims,
+      isExpandable: false,
+      leftWingCenterX,
+      rightWingCenterX,
+      bounds,
+      waypoints,
+    };
+  }
 
   if (!isExpandable) {
     return {

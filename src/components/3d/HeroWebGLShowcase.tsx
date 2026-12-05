@@ -57,6 +57,7 @@ const _tmpPos = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _tmpScale = new THREE.Vector3();
 const _pergolaBox = new THREE.Box3();
+const _modelAlignBox = new THREE.Box3();
 
 export type HeroCameraPreset = 'showcase' | 'front' | 'interior' | 'aerial';
 
@@ -384,18 +385,24 @@ function enhancePergolaStructureAndRealism(
   const bootGeo = new THREE.BoxGeometry(0.168, 0.09, 0.168);
   const bootCapGeo = new THREE.BoxGeometry(0.184, 0.016, 0.184);
   const gussetXGeo = new THREE.BoxGeometry(0.042, 0.2, 0.042);
-  const capitalCollarGeo = new THREE.BoxGeometry(0.16, 0.165, 0.16);
-  const bladeGeo = new THREE.ConeGeometry(0.046, 0.4, 6);
+  const capitalCollarGeo = new THREE.BoxGeometry(0.145, 0.055, 0.145);
+  const bladeGeo = new THREE.ConeGeometry(0.046, 0.36, 6);
 
   const columns: { x: number; z: number; bottomY: number; topY: number }[] = [];
   const obstructingPosts: { x: number; z: number; topY: number }[] = [];
   const spheresToReplace: THREE.Mesh[] = [];
-  let beamTopY = 2.8;
-  let frontBeamZ = maxZ - 0.55;
+  const carryingBeams: {
+    x: number;
+    y: number;
+    z: number;
+    width: number;
+    height: number;
+    depth: number;
+  }[] = [];
 
   pergolaGroup.children.forEach((child) => {
     const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return;
 
     if (mesh.geometry.type === 'BoxGeometry') {
       const p = (mesh.geometry as THREE.BoxGeometry).parameters;
@@ -415,10 +422,14 @@ function enhancePergolaStructureAndRealism(
           });
         }
       } else if (p.width > 4.0 && p.height > 0.1 && p.height < 0.22 && mesh.position.y > 2.1) {
-        beamTopY = Math.max(beamTopY, mesh.position.y + p.height * 0.5);
-        if (mesh.position.z > centerZ) {
-          frontBeamZ = mesh.position.z;
-        }
+        carryingBeams.push({
+          x: mesh.position.x,
+          y: mesh.position.y,
+          z: mesh.position.z,
+          width: p.width,
+          height: p.height,
+          depth: p.depth,
+        });
       }
     } else if (mesh.geometry.type === 'SphereGeometry') {
       const sp = (mesh.geometry as THREE.SphereGeometry).parameters;
@@ -427,6 +438,16 @@ function enhancePergolaStructureAndRealism(
       }
     }
   });
+
+  carryingBeams.sort((a, b) => a.z - b.z);
+  const rearBeam = carryingBeams[0];
+  const frontBeam = carryingBeams[carryingBeams.length - 1];
+  const beamCenterY = frontBeam ? frontBeam.y : 2.86;
+  const beamTopY = frontBeam ? frontBeam.y + frontBeam.height * 0.5 : 2.93;
+  const frontBeamZ = frontBeam ? frontBeam.z : maxZ - 0.55;
+  const rearBeamZ = rearBeam ? rearBeam.z : minZ + 0.18;
+  const roofCenterX = frontBeam ? frontBeam.x : centerX;
+  const roofCenterZ = frontBeam && rearBeam ? (frontBeamZ + rearBeamZ) * 0.5 : centerZ;
 
   // Remove any center pergola post, base plate, bolts, and gusset blocking the front doorway
   if (obstructingPosts.length > 0) {
@@ -469,57 +490,73 @@ function enhancePergolaStructureAndRealism(
     pergolaGroup.add(flange);
 
     const capital = new THREE.Mesh(capitalCollarGeo, anchorSteelMat);
-    capital.position.set(x, topY + 0.055, z);
+    capital.position.set(x, topY - 0.036, z);
     pergolaGroup.add(capital);
 
     // Diagonal steel knee-brace along X carrying beam (inward toward structure center)
     const dirX = x < -0.25 ? 1 : x > 0.25 ? -1 : 0;
     if (dirX !== 0) {
       const gussetX = new THREE.Mesh(gussetXGeo, stainlessMat);
-      gussetX.position.set(x + dirX * 0.095, topY - 0.09, z);
+      gussetX.position.set(x + dirX * 0.095, topY - 0.095, z);
       gussetX.rotation.z = -dirX * (Math.PI / 4);
       pergolaGroup.add(gussetX);
     } else {
       [-1, 1].forEach((side) => {
         const gussetX = new THREE.Mesh(gussetXGeo, stainlessMat);
-        gussetX.position.set(x + side * 0.095, topY - 0.09, z);
+        gussetX.position.set(x + side * 0.095, topY - 0.095, z);
         gussetX.rotation.z = -side * (Math.PI / 4);
         pergolaGroup.add(gussetX);
       });
     }
   });
 
-  // 2. Front Fascia Mitered Aluminum End-Caps & Motorized Louver Actuator Drive Box
-  const spanW = Math.max(4.6, maxX - minX);
-  const endCapGeo = new THREE.BoxGeometry(0.055, 0.165, 0.115);
-  [-1, 1].forEach((side) => {
-    const cap = new THREE.Mesh(endCapGeo, stainlessMat);
-    cap.position.set(centerX + side * (spanW * 0.5 - 0.26), beamTopY - 0.06, frontBeamZ);
-    pergolaGroup.add(cap);
-  });
+  if (carryingBeams.length > 0) {
+    // 2. Front & Rear Fascia Mitered Aluminum End-Caps & Motorized Louver Actuator Drive Box
+    const beamEndCapW = 0.028;
+    const beamEndCapH = (frontBeam?.height || 0.14) + 0.008;
+    const beamEndCapD = (frontBeam?.depth || 0.08) + 0.012;
+    const endCapGeo = new THREE.BoxGeometry(beamEndCapW, beamEndCapH, beamEndCapD);
+    const frontHalfW = frontBeam ? frontBeam.width * 0.5 : Math.max(4.6, maxX - minX) * 0.5;
+    [-1, 1].forEach((side) => {
+      const cap = new THREE.Mesh(endCapGeo, stainlessMat);
+      cap.position.set(roofCenterX + side * (frontHalfW + beamEndCapW * 0.5), beamCenterY, frontBeamZ);
+      pergolaGroup.add(cap);
+      if (rearBeam && Math.abs(rearBeamZ - frontBeamZ) > 0.3) {
+        const rearHalfW = rearBeam.width * 0.5;
+        const rearCap = new THREE.Mesh(endCapGeo, stainlessMat);
+        rearCap.position.set(rearBeam.x + side * (rearHalfW + beamEndCapW * 0.5), rearBeam.y, rearBeamZ);
+        pergolaGroup.add(rearCap);
+      }
+    });
 
-  const actuatorBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.18), anchorSteelMat);
-  actuatorBox.position.set(centerX, beamTopY + 0.01, centerZ);
-  const actuatorArm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 10), stainlessMat);
-  actuatorArm.rotation.z = Math.PI / 2;
-  actuatorArm.position.set(centerX, beamTopY + 0.015, centerZ);
-  pergolaGroup.add(actuatorBox, actuatorArm);
+    const actuatorBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.068, 0.16), anchorSteelMat);
+    actuatorBox.position.set(roofCenterX, beamTopY + 0.036, roofCenterZ);
+    const actuatorArm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 10), stainlessMat);
+    actuatorArm.rotation.z = Math.PI / 2;
+    actuatorArm.position.set(roofCenterX, beamTopY + 0.055, roofCenterZ);
+    pergolaGroup.add(actuatorBox, actuatorArm);
+  }
 
   // 3. Replace Low-Poly Planter Spheres with Multi-Blade Botanical Agave/Palm Clusters
-  const replacedPotCoords = new Set<string>();
+  const replacedPotCoords = new Map<string, number>();
   spheresToReplace.forEach((spMesh) => {
     spMesh.visible = false;
     const key = `${spMesh.position.x.toFixed(1)},${spMesh.position.z.toFixed(1)}`;
-    if (replacedPotCoords.has(key)) return;
-    replacedPotCoords.add(key);
-
+    const existingY = replacedPotCoords.get(key);
+    if (existingY === undefined || spMesh.position.y < existingY) {
+      replacedPotCoords.set(key, spMesh.position.y);
+    }
+  });
+  replacedPotCoords.forEach((lowestSphereY, key) => {
+    const [kx, kz] = key.split(',').map(Number);
+    const potTopY = THREE.MathUtils.clamp(lowestSphereY - 0.12, 0.54, 0.64);
     const tuft = new THREE.Group();
-    tuft.position.set(spMesh.position.x, 0.58, spMesh.position.z);
+    tuft.position.set(kx, potTopY, kz);
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + (i % 2) * 0.2;
-      const tilt = 0.28 + (i % 3) * 0.15;
+      const tilt = 0.26 + (i % 3) * 0.14;
       const leaf = new THREE.Mesh(bladeGeo, pergolaLeafMat);
-      leaf.position.set(Math.cos(a) * 0.05, 0.14, Math.sin(a) * 0.05);
+      leaf.position.set(Math.cos(a) * 0.048, 0.15, Math.sin(a) * 0.048);
       leaf.rotation.set(Math.sin(a) * tilt, a, -Math.cos(a) * tilt);
       leaf.scale.setScalar(0.75 + (i % 3) * 0.12);
       leaf.castShadow = !isSoftwareGl;
@@ -528,12 +565,15 @@ function enhancePergolaStructureAndRealism(
     pergolaGroup.add(tuft);
   });
 
-  // 4. Warm Concealed Louver Soffit Downlight over Patio Seating
-  const initialIntensity =
-    lightingMode === 'night-ambient' ? 1.85 : lightingMode === 'golden-hour' ? 0.9 : 0.28;
-  const soffitLight = new THREE.PointLight('#ffdda6', initialIntensity, 6.4, 2);
-  soffitLight.position.set(centerX + 0.5, beamTopY - 0.24, centerZ);
-  pergolaGroup.add(soffitLight);
+  // 4. Warm Concealed Louver Soffit Downlight over Patio Seating (only when pergola overhead beams exist)
+  let soffitLight: THREE.PointLight | null = null;
+  if (carryingBeams.length > 0) {
+    const initialIntensity =
+      lightingMode === 'night-ambient' ? 1.85 : lightingMode === 'golden-hour' ? 0.9 : 0.28;
+    soffitLight = new THREE.PointLight('#ffdda6', initialIntensity, 6.4, 2);
+    soffitLight.position.set(roofCenterX + 0.5, beamTopY - 0.24, roofCenterZ);
+    pergolaGroup.add(soffitLight);
+  }
 
   return {
     soffitLight,
@@ -809,7 +849,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const [frontCutawayOpen, setFrontCutawayOpen] = useState<boolean>(false);
   const [wireframeOverlay, setWireframeOverlay] = useState<boolean>(false);
   const [isFoldedMode, setIsFoldedMode] = useState<boolean>(false);
-  const [showPergola, setShowPergola] = useState<boolean>(true);
+  const [showPatio, setShowPatio] = useState<boolean>(false);
+  const [showPergola, setShowPergola] = useState<boolean>(false);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
   const [wheelZoomEnabled, setWheelZoomEnabled] = useState<boolean>(false);
@@ -848,11 +889,17 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     }
   }, [isExpandableModel, isFoldedMode]);
 
-  const pergolaAddonPrice = useMemo(() => {
-    const found = config?.addons?.find((a: any) => a.id === 'hasExteriorPergolaDeck');
-    return Number(found?.price) || 3800;
+  const patioAddonPrice = useMemo(() => {
+    const found = config?.addons?.find((a: any) => a.id === 'hasPatioDeck');
+    return Number(found?.price) || 1900;
   }, [config]);
 
+  const pergolaAddonPrice = useMemo(() => {
+    const found = config?.addons?.find((a: any) => a.id === 'hasExteriorPergolaDeck');
+    return Number(found?.price) || 2100;
+  }, [config]);
+
+  const isPatioActiveInScene = showPatio && !(isExpandableModel && isFoldedMode);
   const isPergolaActiveInScene = showPergola && !(isExpandableModel && isFoldedMode);
 
   // Dynamic price for current hero configuration
@@ -862,10 +909,11 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       (config?.wallOptions || []).find((w: any) => w.id === selectedWallId) ||
       HERO_FINISH_SWATCHES.find((w) => w.id === selectedWallId);
     const wallAddon = Number((wallOpt as any)?.price) || 0;
-    const deckAddon = isPergolaActiveInScene ? pergolaAddonPrice : 0;
-    const raw = base + wallAddon + deckAddon;
+    const patioAddon = isPatioActiveInScene ? patioAddonPrice : 0;
+    const pergolaAddon = isPergolaActiveInScene ? pergolaAddonPrice : 0;
+    const raw = base + wallAddon + patioAddon + pergolaAddon;
     return config?.markup ? Math.round(raw * (1 + config.markup / 100)) : raw;
-  }, [activeModel, config, selectedWallId, isPergolaActiveInScene, pergolaAddonPrice]);
+  }, [activeModel, config, selectedWallId, isPatioActiveInScene, patioAddonPrice, isPergolaActiveInScene, pergolaAddonPrice]);
 
   // Build CustomizationState for Three.js builder (keep neutral white ribbed texture when auto-cycling palette)
   const modelState: CustomizationState = useMemo(
@@ -887,13 +935,14 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       hasLivingSofa: true,
       hasHvacMiniSplit: true,
       hasSolarBattery3kw: false,
+      hasPatioDeck: showPatio,
       hasExteriorPergolaDeck: showPergola,
       hasBioDigester: true,
       hasSmartDoorLock: true,
       hasElectricBlinds: false,
       isFoldedTransportMode: isExpandableModel ? isFoldedMode : false,
     }),
-    [activeModel, selectedWallId, autoPaletteCycle, isExpandableModel, isFoldedMode, showPergola]
+    [activeModel, selectedWallId, autoPaletteCycle, isExpandableModel, isFoldedMode, showPatio, showPergola]
   );
 
   // Refs for stable single-mount WebGL lifecycle
@@ -921,6 +970,10 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const shadowDirtyRef = useRef<boolean>(true);
   const requestRenderRef = useRef<() => void>(() => {});
   const lightingTransitionFramesRef = useRef<number>(40);
+  const leftPlanterRef = useRef<THREE.Group | null>(null);
+  const rightPlanterRef = useRef<THREE.Group | null>(null);
+  const contactShadowRef = useRef<THREE.Mesh | null>(null);
+  const prevModelIdRef = useRef<string | null>(null);
 
   // Mutable animation target refs (avoid tearing down WebGL on React UI changes)
   const roofLiftTargetRef = useRef<number>(0);
@@ -935,8 +988,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const palettePhaseRef = useRef<number>(0);
   const motionRateCurrentRef = useRef<number>(0);
   const lastPaletteUiIdxRef = useRef<number>(0);
-  const targetCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(9.6, 4.7, 11.4));
-  const targetLookAtRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 1.15, 1.25));
+  const targetCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(10.8, 5.1, 12.65));
+  const targetLookAtRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 1.05, 1.85));
   const isCameraGlidingRef = useRef<boolean>(false);
 
   const ensureXrayOverlayBuilt = useCallback(() => {
@@ -1051,25 +1104,50 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     (preset: HeroCameraPreset, options?: { autoLiftRoof?: boolean }) => {
       setCameraPreset(preset);
       const modelIdStr = String(activeModel?.id || '');
-      const scaleFactor = modelIdStr.includes('30ft') || modelIdStr.includes('40ft') ? 1.24 : 1.0;
-      const zFocus = isPergolaActiveInScene ? 1.25 : 0;
+      const baseScale = modelIdStr.includes('40ft')
+        ? 1.34
+        : modelIdStr.includes('30ft')
+          ? 1.18
+          : modelIdStr.includes('10ft')
+            ? 0.88
+            : modelIdStr.includes('studio') || modelIdStr.includes('capsule')
+              ? 0.88
+              : 1.0;
+      const mountEl = canvasMountRef.current;
+      const aspect =
+        mountEl && mountEl.clientHeight > 0 ? mountEl.clientWidth / mountEl.clientHeight : 1.7;
+      const aspectBoost = aspect < 1.45 ? Math.min(1.58, 1.45 / Math.max(aspect, 0.72)) : 1.0;
+      const scaleFactor = (isPergolaActiveInScene ? baseScale : baseScale * 0.9) * aspectBoost;
+      const zFocus = 1.85;
 
       if (preset === 'showcase') {
-        targetCamPosRef.current.set(9.6 * scaleFactor, 4.7, (11.4 + zFocus * 0.4) * scaleFactor);
-        targetLookAtRef.current.set(0, 1.15, zFocus);
+        targetCamPosRef.current.set(
+          10.8 * scaleFactor,
+          5.1 * Math.max(0.95, scaleFactor * 0.92),
+          zFocus + 10.8 * scaleFactor
+        );
+        targetLookAtRef.current.set(0, 1.05, zFocus);
         if (options?.autoLiftRoof) setRoofLiftPercent(0);
       } else if (preset === 'front') {
-        targetCamPosRef.current.set(0.2, 2.4, (11.8 + zFocus * 0.9) * scaleFactor);
-        targetLookAtRef.current.set(0, 1.2, zFocus);
+        targetCamPosRef.current.set(
+          0.15,
+          2.65 * Math.max(0.95, scaleFactor * 0.92),
+          zFocus + 11.6 * scaleFactor
+        );
+        targetLookAtRef.current.set(0, 1.05, zFocus);
         if (options?.autoLiftRoof) setRoofLiftPercent(0);
       } else if (preset === 'interior') {
-        targetCamPosRef.current.set(5.6 * scaleFactor, 6.4, (7.0 + zFocus * 0.4) * scaleFactor);
-        targetLookAtRef.current.set(0, 0.75, zFocus * 0.35);
+        targetCamPosRef.current.set(
+          6.0 * scaleFactor,
+          6.8 * Math.max(0.95, scaleFactor * 0.92),
+          zFocus + 6.8 * scaleFactor
+        );
+        targetLookAtRef.current.set(0, 0.85, zFocus - 0.15);
         setRoofLiftPercent((prev) => (prev < 65 ? 78 : prev));
         setAutoRotate(false);
       } else if (preset === 'aerial') {
-        targetCamPosRef.current.set(0.1, 14.5 * scaleFactor, (6.0 + zFocus * 0.6) * scaleFactor);
-        targetLookAtRef.current.set(0, 0.3, zFocus);
+        targetCamPosRef.current.set(0.1, 15.0 * scaleFactor, zFocus + 5.2 * scaleFactor);
+        targetLookAtRef.current.set(0, 0.45, zFocus);
         if (options?.autoLiftRoof) setRoofLiftPercent(55);
       }
       isCameraGlidingRef.current = true;
@@ -1077,6 +1155,19 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     },
     [activeModel?.id, isPergolaActiveInScene]
   );
+
+  // Smoothly re-frame camera when switching between 10FT / 20FT / 30FT / 40FT / Studio / Capsule
+  useEffect(() => {
+    const currentId = String(activeModel?.id || '');
+    if (prevModelIdRef.current === null) {
+      prevModelIdRef.current = currentId;
+      return;
+    }
+    if (prevModelIdRef.current !== currentId) {
+      prevModelIdRef.current = currentId;
+      applyCameraPreset(cameraPreset);
+    }
+  }, [activeModel?.id, cameraPreset, applyCameraPreset]);
 
   const handleStepZoom = useCallback((factor: number) => {
     const camera = cameraRef.current;
@@ -1128,8 +1219,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       return;
     }
 
-    const width = Math.max(container.clientWidth, 1);
-    const height = Math.max(container.clientHeight, 1);
+    const width = Math.max(mountEl.clientWidth, 1);
+    const height = Math.max(mountEl.clientHeight, 1);
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1170,8 +1261,28 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     scene.add(skyDome.mesh);
 
     // 3. Camera & OrbitControls (Effortless 360° Orbit + Screen-Space Move/Pan)
+    const initialAspect = width / height;
+    const initialAspectBoost =
+      initialAspect < 1.45 ? Math.min(1.58, 1.45 / Math.max(initialAspect, 0.72)) : 1.0;
+    const applyCameraComposition = (cam: THREE.PerspectiveCamera, w: number, h: number) => {
+      cam.aspect = w / h;
+      if (w >= 1024) {
+        // Keep 3D home optically framed to the open right/lower-center canvas clear of desktop overlays
+        cam.setViewOffset(w, h, -w * 0.11, -h * 0.03, w, h);
+      } else {
+        cam.clearViewOffset();
+      }
+      cam.updateProjectionMatrix();
+    };
+
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 145);
-    camera.position.set(9.6, 4.7, 11.4);
+    applyCameraComposition(camera, width, height);
+    camera.position.set(
+      10.8 * initialAspectBoost,
+      5.1 * Math.max(0.95, initialAspectBoost * 0.92),
+      1.85 + 10.8 * initialAspectBoost
+    );
+    targetCamPosRef.current.copy(camera.position);
     _prevCamPos.copy(camera.position);
     cameraRef.current = camera;
 
@@ -1184,7 +1295,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     controls.panSpeed = 0.95;
     controls.enableZoom = wheelZoomEnabled;
     controls.minDistance = 4.2;
-    controls.maxDistance = 30;
+    controls.maxDistance = 38;
     controls.minPolarAngle = 0.12;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.autoRotate = autoRotateRef.current && !isSoftwareGl;
@@ -1195,7 +1306,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     controls.touches.ONE =
       dragModeRef.current === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
     controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-    controls.target.set(0, 1.15, 1.25);
+    controls.target.set(0, 1.05, 1.85);
     controls.update();
     controlsRef.current = controls;
 
@@ -1229,14 +1340,14 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
     const dirLight = new THREE.DirectionalLight(0xfff6e9, 2.7);
     dirLight.position.set(13, 17, 11);
-    dirLight.target.position.set(0, 0, 1.6);
+    dirLight.target.position.set(0, 0, 1.85);
     scene.add(dirLight.target);
     dirLight.castShadow = !isSoftwareGl;
     dirLight.shadow.mapSize.width = 1024;
     dirLight.shadow.mapSize.height = 1024;
     dirLight.shadow.camera.near = 1;
     dirLight.shadow.camera.far = 45;
-    const shadowBound = 12.6;
+    const shadowBound = 13.4;
     dirLight.shadow.camera.left = -shadowBound;
     dirLight.shadow.camera.right = shadowBound;
     dirLight.shadow.camera.top = shadowBound;
@@ -1265,13 +1376,13 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     groundMatRef.current = groundMat;
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.position.y = -0.06;
+    groundMesh.position.y = -0.065;
     groundMesh.receiveShadow = true;
     siteGroup.add(groundMesh);
 
     // Subtle architectural datum lines over natural meadow lawn
     const gridHelper = new THREE.GridHelper(44, 44, 0x475569, 0x64748b);
-    gridHelper.position.y = -0.048;
+    gridHelper.position.y = -0.06;
     (gridHelper.material as THREE.Material).transparent = true;
     (gridHelper.material as THREE.Material).opacity = 0.12;
     siteGroup.add(gridHelper);
@@ -1325,15 +1436,17 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       envMapIntensity: 1.1,
     });
     const copingMesh = new THREE.Mesh(copingGeo, copingMat);
-    copingMesh.position.set(0, -0.005, plinthOffsetZ);
+    copingMesh.position.set(0, 0.005, plinthOffsetZ);
     copingMesh.receiveShadow = true;
     siteGroup.add(copingMesh);
 
     // Sculptural Matte-Slate Architectural Planters Flanking Pergola Terrace
     const leftPlanter = createArchitecturalPlanter(isSoftwareGl);
-    leftPlanter.position.set(-6.35, 0.039, 5.25);
+    leftPlanter.position.set(-5.2, 0.04, 4.9);
+    leftPlanterRef.current = leftPlanter;
     const rightPlanter = createArchitecturalPlanter(isSoftwareGl);
-    rightPlanter.position.set(6.35, 0.039, 5.25);
+    rightPlanter.position.set(5.2, 0.04, 4.9);
+    rightPlanterRef.current = rightPlanter;
     siteGroup.add(leftPlanter, rightPlanter);
 
     // Recessed warm architectural step-trim light strip
@@ -1350,7 +1463,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     });
     envPodiumLedRef.current = trimMat;
     const trimMesh = new THREE.Mesh(trimGeo, trimMat);
-    trimMesh.position.set(0, -0.032, plinthOffsetZ);
+    trimMesh.position.set(0, -0.036, plinthOffsetZ);
     siteGroup.add(trimMesh);
 
     // Soft contact shadow decal grounding house and pergola deck
@@ -1363,7 +1476,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     });
     const contactShadow = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.set(0, 0.041, plinthOffsetZ);
+    contactShadow.position.set(0, 0.0408, plinthOffsetZ);
+    contactShadowRef.current = contactShadow;
     siteGroup.add(contactShadow);
 
     // Realistic Botanical Grove, Evergreen Ridge, Boulders & Wind-Animated Meadow Grass
@@ -1371,19 +1485,52 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       isSoftwareGl,
       renderer.capabilities.getMaxAnisotropy()
     );
-    // Keep lawn grass tufts cleanly outside the expanded travertine terrace plinth
+    // Keep landscape boulders and lawn grass tufts grounded cleanly outside the travertine terrace plinth
     landscapeRig.group.traverse((obj) => {
       const inst = obj as THREE.InstancedMesh;
-      if (inst.isInstancedMesh && inst.count === 64) {
+      if (!inst.isInstancedMesh) return;
+      if (inst.count === 64) {
         let modified = false;
         for (let i = 0; i < inst.count; i++) {
+          let instanceDirty = false;
           inst.getMatrixAt(i, _tmpMat4);
           _tmpMat4.decompose(_tmpPos, _tmpQuat, _tmpScale);
-          if (Math.abs(_tmpPos.x) < 8.45 && _tmpPos.z > -6.2 && _tmpPos.z < 10.0) {
-            _tmpPos.x = (_tmpPos.x >= 0 ? 1 : -1) * (8.65 + (i % 5) * 0.42);
+          if (Math.abs(_tmpPos.x) < 8.75 && _tmpPos.z > -6.4 && _tmpPos.z < 10.2) {
+            _tmpPos.x = (_tmpPos.x >= 0 ? 1 : -1) * (8.9 + (i % 5) * 0.42);
+            instanceDirty = true;
+          }
+          if (Math.abs(_tmpPos.y + 0.062) > 0.005) {
+            _tmpPos.y = -0.062;
+            instanceDirty = true;
+          }
+          if (instanceDirty) {
+            modified = true;
             _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
             inst.setMatrixAt(i, _tmpMat4);
+          }
+        }
+        if (modified) {
+          inst.instanceMatrix.needsUpdate = true;
+          inst.computeBoundingSphere();
+        }
+      } else if (inst.count === 14) {
+        let modified = false;
+        for (let i = 0; i < inst.count; i++) {
+          let instanceDirty = false;
+          inst.getMatrixAt(i, _tmpMat4);
+          _tmpMat4.decompose(_tmpPos, _tmpQuat, _tmpScale);
+          if (Math.abs(_tmpPos.x) < 9.05 && _tmpPos.z > -6.6 && _tmpPos.z < 10.4) {
+            _tmpPos.x = (_tmpPos.x >= 0 ? 1 : -1) * (9.2 + (i % 4) * 0.48);
+            instanceDirty = true;
+          }
+          if (Math.abs(_tmpPos.y + 0.025) > 0.005) {
+            _tmpPos.y = -0.025;
+            instanceDirty = true;
+          }
+          if (instanceDirty) {
             modified = true;
+            _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+            inst.setMatrixAt(i, _tmpMat4);
           }
         }
         if (modified) {
@@ -1424,8 +1571,8 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     let outputPass: OutputPass | null = null;
     const ensureBloomComposer = () => {
       if (composer || isSoftwareGl) return;
-      const cw = Math.max(container.clientWidth, 1);
-      const ch = Math.max(container.clientHeight, 1);
+      const cw = Math.max(mountEl.clientWidth, 1);
+      const ch = Math.max(mountEl.clientHeight, 1);
       const pr = renderer.getPixelRatio();
       const maxSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
       msaaTarget = new THREE.WebGLRenderTarget(
@@ -1444,13 +1591,12 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       composer.addPass(outputPass);
     };
 
-    // ResizeObserver for crisp layout sync
+    // ResizeObserver for crisp layout sync with dedicated WebGL canvas mount
     const handleResize = () => {
-      if (!container || !rendererRef.current || !cameraRef.current) return;
-      const w = Math.max(container.clientWidth, 1);
-      const h = Math.max(container.clientHeight, 1);
-      cameraRef.current.aspect = w / h;
-      cameraRef.current.updateProjectionMatrix();
+      if (!mountEl || !rendererRef.current || !cameraRef.current) return;
+      const w = Math.max(mountEl.clientWidth, 1);
+      const h = Math.max(mountEl.clientHeight, 1);
+      applyCameraComposition(cameraRef.current, w, h);
       rendererRef.current.setSize(w, h);
       if (composer) {
         composer.setSize(w, h);
@@ -1461,7 +1607,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       requestRenderRef.current();
     };
     const resizeObserver = new ResizeObserver(handleResize);
-    resizeObserver.observe(container);
+    resizeObserver.observe(mountEl);
 
     // 6. Viewport Visibility & Coalesced On-Demand Loop
     let isInView = true;
@@ -1945,10 +2091,6 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       BASE_MODELS[1];
 
     const built = buildHomeModel(modelState, materials, lightingMode, modelSpec);
-    built.rootGroup.position.y = 0.038; // Seat house chassis & pergola concrete footings dead-flush on travertine top (0.04)
-    built.roofGroup.position.y = roofLiftCurrentRef.current;
-    built.frontWallGroup.position.z = wallCutawayCurrentRef.current;
-    built.frontWallGroup.visible = wallCutawayCurrentRef.current < 1.75;
 
     // Disable expensive full-scene dual-pass transmission while retaining crisp reflective float glass
     const glassMat = materials.glassMaterial;
@@ -2003,6 +2145,44 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     );
     pergolaLightRef.current = pergolaEnhancement.soffitLight;
 
+    // Ground & center resting footprint dead-flush onto travertine top (y = 0.040) around (0, 1.85)
+    built.rootGroup.position.set(0, 0, 0);
+    built.rootGroup.updateMatrixWorld(true);
+    _modelAlignBox.setFromObject(built.rootGroup);
+    const restOffsetX = -(_modelAlignBox.min.x + _modelAlignBox.max.x) * 0.5;
+    const restOffsetZ = 1.85 - (_modelAlignBox.min.z + _modelAlignBox.max.z) * 0.5;
+    const restOffsetY = 0.04 - _modelAlignBox.min.y;
+    built.rootGroup.position.set(restOffsetX, restOffsetY, restOffsetZ);
+
+    // Apply interactive cutaway / roof-lift offsets after measuring base architectural footprint
+    built.roofGroup.position.y = roofLiftCurrentRef.current;
+    built.frontWallGroup.position.z = wallCutawayCurrentRef.current;
+    built.frontWallGroup.visible = wallCutawayCurrentRef.current < 1.75;
+
+    // Dynamically align flanking architectural planters and soft contact shadow to the active model size
+    const worldMinX = _modelAlignBox.min.x + restOffsetX;
+    const worldMaxX = _modelAlignBox.max.x + restOffsetX;
+    const worldMinZ = _modelAlignBox.min.z + restOffsetZ;
+    const worldMaxZ = _modelAlignBox.max.z + restOffsetZ;
+    const halfSpanX = (worldMaxX - worldMinX) * 0.5;
+    const spanZ = worldMaxZ - worldMinZ;
+    const planterX = THREE.MathUtils.clamp(Math.max(4.4, halfSpanX + 0.95), 4.4, 7.15);
+    const planterZ = THREE.MathUtils.clamp(worldMaxZ - 1.35, 2.2, 7.4);
+    if (leftPlanterRef.current) {
+      leftPlanterRef.current.position.set(-planterX, 0.04, planterZ);
+    }
+    if (rightPlanterRef.current) {
+      rightPlanterRef.current.position.set(planterX, 0.04, planterZ);
+    }
+    if (contactShadowRef.current) {
+      contactShadowRef.current.position.set(
+        (worldMinX + worldMaxX) * 0.5,
+        0.0408,
+        (worldMinZ + worldMaxZ) * 0.5
+      );
+      contactShadowRef.current.scale.set((halfSpanX * 2 + 1.4) / 12.2, (spanZ + 1.4) / 12.6, 1);
+    }
+
     // Let real directional sunlight stream through window glass onto interior floors while opaque walls & pergola louvers cast crisp shadows
     built.rootGroup.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -2046,19 +2226,19 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
   const configuratorLink = `/configurator?model=${encodeURIComponent(
     activeModel?.id || 'expandable-20ft'
-  )}&wall=${encodeURIComponent(activeShowcaseWallId)}&deck=${isPergolaActiveInScene ? '1' : '0'}`;
+  )}&wall=${encodeURIComponent(activeShowcaseWallId)}${isPatioActiveInScene ? '&patio=1' : ''}${isPergolaActiveInScene ? '&deck=1' : ''}`;
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-[680px] sm:h-[740px] lg:h-[780px] overflow-hidden select-none ${
+      className={`relative w-full flex flex-col lg:grid lg:grid-cols-1 lg:grid-rows-[590px_auto] xl:grid-rows-[620px_auto] overflow-hidden select-none ${
         isDarkAtmosphere ? 'bg-slate-950' : 'bg-[#d8e8f7]'
       }`}
     >
-      {/* Dedicated Empty WebGL Mount Container (never overwritten by React children) */}
+      {/* Dedicated Empty WebGL Mount Container (100% Unobstructed Canvas Stage) */}
       <div
         ref={canvasMountRef}
-        className={`absolute inset-0 w-full h-full z-0 ${
+        className={`order-3 relative w-full h-[380px] sm:h-[460px] lg:order-none lg:row-start-1 lg:col-start-1 lg:h-full z-0 ${
           dragMode === 'pan' ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'
         }`}
         aria-label="Interactive 3D Modular Home WebGL Stage"
@@ -2066,7 +2246,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
       {/* Fallback Backdrop if WebGL Unavailable */}
       {webglStatus !== 'ready' && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-900 text-white p-6 text-center">
+        <div className="order-3 relative w-full h-[380px] sm:h-[460px] lg:order-none lg:row-start-1 lg:col-start-1 lg:h-full z-10 flex flex-col items-center justify-center bg-slate-900 text-white p-6 text-center">
           <img
             src="https://res.cloudinary.com/ddaxljfgp/image/upload/v1791198071/10apples_expandable_model_b7lmst.png"
             alt="10Apples Modular Architecture Showcase"
@@ -2086,18 +2266,18 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         </div>
       )}
 
-      {/* Subtle Left-Anchored Scrim for Editorial Readability Without Veiling Sky or Trees */}
+      {/* Subtle Left-Anchored Scrim for Desktop Editorial Readability Without Veiling Sky or Trees */}
       <div
-        className={`pointer-events-none absolute top-0 left-0 w-full sm:w-[34rem] h-52 z-10 ${
+        className={`hidden lg:block lg:row-start-1 lg:col-start-1 lg:self-start lg:justify-self-start pointer-events-none w-[32rem] h-64 z-10 ${
           isDarkAtmosphere
             ? 'bg-gradient-to-br from-slate-950/60 via-slate-950/20 to-transparent'
-            : 'bg-gradient-to-br from-white/55 via-white/15 to-transparent'
+            : 'bg-gradient-to-br from-white/60 via-white/18 to-transparent'
         }`}
       />
 
-      {/* Top-Left Clean Editorial Overlay (100% Unobstructed Centerpiece) */}
-      <div className="pointer-events-none absolute top-5 left-4 sm:top-8 sm:left-8 z-20 max-w-md">
-        <div className="pointer-events-auto space-y-2.5">
+      {/* Editorial Header & Finish Quick-Swatches */}
+      <div className="order-1 relative px-4 pt-5 pb-3 z-20 lg:order-none lg:row-start-1 lg:col-start-1 lg:self-start lg:justify-self-start lg:pt-7 lg:pl-8 lg:pr-0 lg:pb-0 lg:max-w-[400px] pointer-events-none">
+        <div className="pointer-events-auto space-y-2 sm:space-y-2.5">
           <div
             className={`text-xs font-semibold tracking-wide ${
               isDarkAtmosphere ? 'text-orange-300' : 'text-orange-700'
@@ -2107,7 +2287,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           </div>
 
           <h1
-            className={`text-2xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-[1.08] text-balance ${
+            className={`text-2xl sm:text-3xl lg:text-[40px] font-black tracking-tight leading-[1.08] text-balance ${
               isDarkAtmosphere ? 'text-white' : 'text-gray-950'
             }`}
           >
@@ -2118,17 +2298,17 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           </h1>
 
           <p
-            className={`text-xs sm:text-sm leading-relaxed max-w-sm ${
+            className={`text-xs sm:text-sm leading-relaxed max-w-md lg:max-w-sm ${
               isDarkAtmosphere ? 'text-slate-300' : 'text-gray-700'
             }`}
           >
             Drag to rotate 360°, right-drag or toggle Move to reposition the house, lift the roof, or launch the studio.
           </p>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5 sm:pt-1">
             <Link
               to={configuratorLink}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs sm:text-sm font-bold shadow-lg transition-transform active:scale-95 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs sm:text-sm font-bold shadow-lg transition-transform active:scale-95 whitespace-nowrap shrink-0"
             >
               <span>
                 Customize ·{' '}
@@ -2146,7 +2326,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
                   ? onJumpToSection('engineering', { modelId: activeModel?.id as HomeModelId })
                   : document.getElementById('engineering')?.scrollIntoView({ behavior: 'smooth' })
               }
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isDarkAtmosphere
                   ? 'bg-slate-900/90 border-slate-700 text-white hover:bg-slate-800'
                   : 'bg-white/92 border-gray-200 text-gray-900 hover:bg-white shadow-xs'
@@ -2158,7 +2338,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           </div>
 
           <div
-            className="flex items-center gap-3 pt-1.5"
+            className="flex items-center gap-2.5 sm:gap-3 pt-1"
             role="group"
             aria-label="Exterior wall color palette"
           >
@@ -2191,10 +2371,10 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         </div>
       </div>
 
-      {/* Top-Right Compact Utility Cluster (Rotate/Move + Zoom + Reset) */}
-      <div className="pointer-events-none absolute top-5 right-4 sm:top-8 sm:right-8 z-20 flex flex-col items-end gap-2.5">
+      {/* Viewport Manipulation Toolbar (Sits Above Canvas on Compact Screens, Top-Right Sky on Desktop) */}
+      <div className="order-2 relative px-4 pb-3 z-20 flex flex-col items-start lg:order-none lg:row-start-1 lg:col-start-1 lg:self-start lg:justify-self-end lg:items-end lg:pt-7 lg:pr-8 lg:pl-0 lg:pb-0 pointer-events-none">
         <div
-          className={`pointer-events-auto inline-flex items-center gap-1 p-1 rounded-xl border shadow-sm ${
+          className={`pointer-events-auto flex flex-wrap items-center justify-start lg:justify-end gap-1 p-1 rounded-xl border shadow-sm max-w-full ${
             isDarkAtmosphere
               ? 'bg-slate-900/95 border-slate-700 text-slate-200'
               : 'bg-white/95 border-gray-200 text-gray-800'
@@ -2213,7 +2393,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
             }`}
           >
             <RotateCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Rotate</span>
+            <span>Rotate</span>
           </button>
           <button
             type="button"
@@ -2230,7 +2410,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
             <Move className="w-3.5 h-3.5" />
             <span>Move</span>
           </button>
-          <span className={`w-px h-4 mx-0.5 ${isDarkAtmosphere ? 'bg-slate-700' : 'bg-gray-200'}`} />
+          <span className={`hidden sm:inline-block w-px h-4 mx-0.5 ${isDarkAtmosphere ? 'bg-slate-700' : 'bg-gray-200'}`} />
           <button
             type="button"
             onClick={() => handleStepZoom(0.84)}
@@ -2275,19 +2455,24 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Unified Bottom Control Dock (Zero Viewport Occlusion) */}
+      {/* Dedicated Studio Control Bar Below Canvas (Zero House Overlap) */}
       <div
-        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center w-full px-3"
-        style={{ maxWidth: 'min(920px, 96vw)' }}
+        className={`order-4 relative z-30 flex flex-col items-center w-full px-3 sm:px-6 py-2.5 sm:py-3 border-t lg:order-none lg:row-start-2 lg:col-start-1 ${
+          isDarkAtmosphere
+            ? 'bg-slate-950/95 border-slate-800'
+            : 'bg-slate-50/95 border-gray-200'
+        }`}
       >
         {/* Collapse / Expand Toggle Handle */}
         <button
           type="button"
           onClick={() => setIsDockCollapsed((c) => !c)}
-          className={`pointer-events-auto mb-1.5 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-t-xl rounded-b-lg border text-[11px] font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl border text-[11px] font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap ${
+            isDockCollapsed ? '' : 'mb-2'
+          } ${
             isDarkAtmosphere
-              ? 'bg-slate-900/95 border-slate-700 text-slate-200 hover:text-white'
-              : 'bg-white/95 border-gray-200 text-gray-700 hover:text-gray-950'
+              ? 'bg-slate-900 border-slate-700 text-slate-200 hover:text-white'
+              : 'bg-white border-gray-200 text-gray-700 hover:text-gray-950'
           }`}
         >
           {isDockCollapsed ? (
@@ -2305,14 +2490,14 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
 
         {/* Main Dock Panel */}
         <div
-          className={`pointer-events-auto w-full rounded-2xl border shadow-2xl transition-all duration-200 overflow-hidden ${
+          className={`w-full max-w-[1160px] rounded-2xl border shadow-sm transition-all duration-200 overflow-hidden ${
             isDockCollapsed
-              ? 'opacity-0 translate-y-6 pointer-events-none max-h-0 border-transparent'
-              : 'opacity-100 translate-y-0 max-h-[260px]'
+              ? 'opacity-0 pointer-events-none max-h-0 border-transparent'
+              : 'opacity-100 max-h-[520px]'
           } ${
             isDarkAtmosphere
-              ? 'bg-slate-950/92 border-slate-800 text-white'
-              : 'bg-white/94 border-gray-200/90 text-gray-900'
+              ? 'bg-slate-900/95 border-slate-800 text-white'
+              : 'bg-white border-gray-200 text-gray-900'
           }`}
         >
           {/* Dock Header Bar: Tabs + Quick Atmosphere & Orbit Actions */}
@@ -2411,21 +2596,26 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           </div>
 
           {/* Dock Tab Body */}
-          <div className="px-4 py-3">
+          <div className="px-3.5 sm:px-4 py-2.5 sm:py-3">
             {activeDockTab === 'models' && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
                 {showcaseModels.map((m: any) => {
                   const isActive = activeModel?.id === m.id;
+                  const shortTitle = m.name.replace(
+                    / Double-Wing Expandable| Expandable| Architectural/gi,
+                    ''
+                  );
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      title={m.name}
                       onClick={() => {
                         const nextId = m.id as HomeModelId;
                         setSelectedModelId(nextId);
                         onModelChange?.(nextId);
                       }}
-                      className={`flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl border text-left transition-colors cursor-pointer shrink-0 ${
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer min-w-0 ${
                         isActive
                           ? 'bg-orange-600 border-orange-600 text-white'
                           : isDarkAtmosphere
@@ -2433,12 +2623,12 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
                           : 'bg-gray-50 border-gray-200 text-gray-900 hover:bg-gray-100'
                       }`}
                     >
-                      <div>
-                        <div className="text-xs font-extrabold whitespace-nowrap">
-                          {m.name.replace(/ Double-Wing Expandable| Expandable| Architectural/gi, '')}
+                      <div className="w-full min-w-0">
+                        <div className="text-xs font-extrabold truncate">
+                          {shortTitle}
                         </div>
                         <div
-                          className={`text-[11px] font-mono tabular-nums ${
+                          className={`text-[11px] font-mono tabular-nums truncate ${
                             isActive
                               ? 'text-orange-100'
                               : isDarkAtmosphere
@@ -2538,8 +2728,23 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
                   />
                 </div>
 
-                {/* Front Cutaway, Pergola Add-On & Structural X-Ray Toggles */}
+                {/* Patio Deck, Pergola, Front Cutaway & Structural X-Ray Toggles */}
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPatio((p) => !p)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      showPatio
+                        ? 'bg-orange-600 border-orange-600 text-white'
+                        : isDarkAtmosphere
+                        ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                        : 'bg-gray-50 border-gray-200 text-gray-800 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Patio Deck</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setShowPergola((p) => !p)}
@@ -2552,7 +2757,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>Pergola Deck</span>
+                    <span>Pergola</span>
                   </button>
 
                   <button

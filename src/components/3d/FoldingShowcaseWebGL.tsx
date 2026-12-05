@@ -152,6 +152,7 @@ function buildDetailedKinematicHome(
     hasHvacMiniSplit: true,
     hasSolarBattery3kw: false,
     hasExteriorPergolaDeck: false,
+    hasPatioDeck: false,
     hasBioDigester: true,
     hasSmartDoorLock: true,
     hasElectricBlinds: false,

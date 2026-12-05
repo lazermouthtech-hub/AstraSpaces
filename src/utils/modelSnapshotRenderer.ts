@@ -96,12 +96,13 @@ export function getCachedModelSnapshot(
 }
 
 function buildCanonicalModelState(modelId: string): CustomizationState {
+  const isContainer = modelId.includes('shipping-container');
   return {
     modelId,
-    wallCladding: 'fluoro-white',
+    wallCladding: isContainer ? 'brand-10apples-lime' : 'fluoro-white',
     interiorWall: 'bamboo-charcoal-offwhite',
-    floorPlan: '2-bed-1-bath',
-    bedroomLayout: '2-bedroom',
+    floorPlan: isContainer ? 'container-base-shell' : modelId === 'expandable-10ft' ? '10ft-1bed' : '2-bed-1-bath',
+    bedroomLayout: isContainer ? 'base-shell' : '2-bedroom',
     glazing: 'broken-bridge-sliding-door',
     windowStyle: 'sliding-window',
     interiorDoor: 'room-solid-flush-oak',
@@ -115,12 +116,17 @@ function buildCanonicalModelState(modelId: string): CustomizationState {
     hasLuxuryBathPod: true,
     hasLuxuryBedSuite: false,
     hasLivingSofa: false,
+    hasRelaxationChair: false,
+    hasCurtains: false,
+    curtainStyle: 'sheer-linen-curtain',
+    venetianBlindColor: 'natural-oak',
     hasHvacMiniSplit: false,
     hasAirConditionerUnit: false,
     hasSolarBattery3kw: false,
     hasSolarBattery6kw: false,
     hasSolarBattery10kw: false,
     hasExteriorPergolaDeck: false,
+    hasPatioDeck: false,
     hasBioDigester: false,
     hasSmartDoorLock: false,
     hasElectricBlinds: false,
@@ -300,7 +306,45 @@ function renderFallbackArchitecturalPreview(modelSpec: ModelSpecification): stri
     const isCapsule = series === 'space-capsule' || String(modelSpec.id).startsWith('space-capsule');
     const isCabin = series === 'apple-cabin' || ['studio', 'one-bedroom', 'two-bedroom'].includes(modelSpec.id);
 
-    if (isCapsule) {
+    const isContainer =
+      modelSpec.series === 'shipping-container' ||
+      modelSpec.id.includes('shipping-container');
+    if (isContainer) {
+      // Corrugated ISO Corten steel shipping container fallback elevation
+      ctx.fillStyle = '#8f3822';
+      ctx.fillRect(96, 118, 448, 166);
+      ctx.strokeStyle = '#3b150b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(96, 118, 448, 166);
+
+      // Vertical corrugation ribs
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let x = 116; x < 436; x += 18) {
+        ctx.fillRect(x, 128, 7, 146);
+      }
+
+      // Twin cargo doors on right (+X) end
+      ctx.fillStyle = '#732917';
+      ctx.fillRect(438, 124, 98, 154);
+      ctx.strokeStyle = '#1f2937';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(438, 124, 98, 154);
+      ctx.beginPath();
+      ctx.moveTo(487, 124);
+      ctx.lineTo(487, 278);
+      ctx.stroke();
+
+      // Locking cam bars + ISO corner castings
+      ctx.fillStyle = '#cbd5e1';
+      [456, 474, 500, 518].forEach((bx) => ctx.fillRect(bx, 128, 4, 146));
+      ctx.fillStyle = '#1f2937';
+      [
+        [92, 114],
+        [534, 114],
+        [92, 274],
+        [534, 274],
+      ].forEach(([cx, cy]) => ctx.fillRect(cx, cy, 14, 14));
+    } else if (isCapsule) {
       // Aerodynamic capsule elevation
       ctx.fillStyle = '#e2e8f0';
       ctx.strokeStyle = '#1e293b';

@@ -13,12 +13,220 @@ import {
   FloorPlanOption,
   CustomizationOptionItem,
   AddonOptionItem,
+  ContainerWindowSize,
+  ContainerWindowsConfig,
+  CustomizationState,
+  CurtainStyleId,
+  VenetianBlindColorId,
 } from '../types';
+
+export interface CurtainStyleOptionItem {
+  id: CurtainStyleId;
+  name: string;
+  shortLabel: string;
+  subtitle: string;
+  description: string;
+  specDetail: string;
+  swatchPrimary: string;
+  swatchAccent: string;
+}
+
+export interface VenetianBlindColorOption {
+  id: VenetianBlindColorId;
+  name: string;
+  swatch: string;
+  railSwatch: string;
+  borderSwatch: string;
+}
+
+export const VENETIAN_BLIND_COLORS: VenetianBlindColorOption[] = [
+  {
+    id: 'natural-oak',
+    name: 'Natural Oak',
+    swatch: '#d7b68d',
+    railSwatch: '#735032',
+    borderSwatch: '#a8845c',
+  },
+  {
+    id: 'white',
+    name: 'White',
+    swatch: '#ffffff',
+    railSwatch: '#f8fafc',
+    borderSwatch: '#cbd5e1',
+  },
+  {
+    id: 'walnut',
+    name: 'Walnut',
+    swatch: '#6f4a2e',
+    railSwatch: '#452b18',
+    borderSwatch: '#452b18',
+  },
+  {
+    id: 'charcoal',
+    name: 'Charcoal',
+    swatch: '#27272a',
+    railSwatch: '#18181b',
+    borderSwatch: '#09090b',
+  },
+];
+
+export const CURTAIN_STYLE_OPTIONS: CurtainStyleOptionItem[] = [
+  {
+    id: 'sheer-linen-curtain',
+    name: 'Sheer Linen Curtains',
+    shortLabel: 'Sheer Linen',
+    subtitle: 'Daylight Filtering · Ripple-Fold Drapery',
+    description:
+      'Translucent ivory woven Belgian linen panels suspended on a matte-black architectural track rod for soft natural daylight diffusion.',
+    specDetail: 'Ripple-fold translucent linen weave, matte-black aluminum rod & rings',
+    swatchPrimary: '#f6f2ea',
+    swatchAccent: '#1e293b',
+  },
+  {
+    id: 'venetian-blind',
+    name: 'Venetian Blind',
+    shortLabel: 'Venetian Blind',
+    subtitle: 'Tilting Horizontal Slats · Timber & Matte Trim',
+    description:
+      'Classic architectural Venetian blinds featuring precision-tilted horizontal honey-oak slats, braided ladder cords, tilt wand, and headrail.',
+    specDetail: '25mm horizontal tilting slats, woven ladder cords & recessed headrail',
+    swatchPrimary: '#d7b68d',
+    swatchAccent: '#5c4028',
+  },
+  {
+    id: 'blackout-drapery',
+    name: 'Blackout Thermal Curtains',
+    shortLabel: 'Blackout',
+    subtitle: 'Triple-Weave Privacy · Room Darkening',
+    description:
+      'Heavyweight triple-weave charcoal slate blackout drapery panels tailored with deep architectural pleats and thermal backing.',
+    specDetail: 'Triple-weave acoustic & thermal blackout fabric on heavy-duty track',
+    swatchPrimary: '#334155',
+    swatchAccent: '#0f172a',
+  },
+  {
+    id: 'dual-sheer-blackout',
+    name: 'Dual-Track Sheer + Blackout',
+    shortLabel: 'Dual Layer',
+    subtitle: 'Hotel Double-Track · Day Sheer + Night Drape',
+    description:
+      'Boutique hotel dual-track drapery system combining full-width daytime sheer panels with flanking heavy blackout outer curtains.',
+    specDetail: 'Dual parallel tracks: inner sheer chiffon + outer blackout oatmeal drape',
+    swatchPrimary: '#e8e2d6',
+    swatchAccent: '#57534e',
+  },
+  {
+    id: 'roman-linen-shade',
+    name: 'Roman Fold Linen Shades',
+    shortLabel: 'Roman Shade',
+    subtitle: 'Tailored Horizontal Fabric Folds',
+    description:
+      'Crisp cascading horizontal linen folds tucked neatly within each window reveal with concealed cassette top rail and weighted bottom bar.',
+    specDetail: 'Tailored textured linen cascade pleats with weighted oak hem bar',
+    swatchPrimary: '#ece6da',
+    swatchAccent: '#78716c',
+  },
+];
 
 // =========================================================================
 // 1. EXTERIOR WALL CLADDING & FINISH PANELS (Page 21-23, 58)
 // =========================================================================
 export const WALL_CLADDING_OPTIONS: CustomizationOptionItem<WallCladdingId>[] = [
+  // --- Signature Full-Perimeter Container Brand Wrap ---
+  {
+    id: 'brand-10apples-lime',
+    name: '10apples Signature Lime Wrap',
+    description:
+      'Full exterior electric chartreuse-lime wrap (#7fff00) with crisp 10apples branding wrapped around all corrugated container walls and doors.',
+    price: 0,
+    category: 'Container Wrap',
+    color: '#7fff00',
+    badge: 'Signature Wrap',
+    specDetail: '3M cast UV-protected vinyl & elastomeric finish over 1.6mm corrugated Corten steel',
+    image: '/assets/aistudio/branding_96a37264.png',
+  },
+
+  // --- Traditional Container Exterior Fluted Cladding Palettes (First Selection) ---
+  {
+    id: 'fluted-antracite',
+    name: 'Antracite Fluted Cladding',
+    description:
+      'Deep matte charcoal-anthracite vertical fluted cladding over insulated ISO steel, delivering bold architectural shadow lines.',
+    price: 0,
+    category: 'Container Fluted',
+    color: '#252321',
+    badge: 'Fluted Cladding',
+    specDetail: 'Co-extruded UV-resistant charcoal WPC fluted slat panels over 1.6mm Corten steel',
+  },
+  {
+    id: 'fluted-walnut',
+    name: 'Walnut Fluted Cladding',
+    description:
+      'Warm golden walnut vertical fluted timber cladding with refined woodgrain character and crisp shadow reveals.',
+    price: 0,
+    category: 'Container Fluted',
+    color: '#9b7653',
+    badge: 'Fluted Cladding',
+    specDetail: 'Architectural golden walnut WPC fluted exterior battens with weather-sealed backing',
+  },
+  {
+    id: 'fluted-oak',
+    name: 'Oak Fluted Cladding',
+    description:
+      'Rich deep umber oak vertical fluted exterior panels combining warm natural timber grain with industrial steel durability.',
+    price: 0,
+    category: 'Container Fluted',
+    color: '#6d523e',
+    badge: 'Fluted Cladding',
+    specDetail: 'Deep roasted oak composite fluted slat cladding with concealed aluminum clips',
+  },
+  {
+    id: 'fluted-pale-oak',
+    name: 'Pale Oak Fluted Cladding',
+    description:
+      'Light Nordic creamy-sand pale oak vertical fluted cladding for a bright, minimalist coastal or forest container facade.',
+    price: 0,
+    category: 'Container Fluted',
+    color: '#d6c4ae',
+    badge: 'Fluted Cladding',
+    specDetail: 'Light sand-oak UV-stabilized vertical fluted exterior cladding panels',
+  },
+
+  // --- Traditional ISO Shipping Container Steel Finishes ---
+  {
+    id: 'corten-oxide',
+    name: 'Corten Oxide Rust',
+    description:
+      'Authentic weathering SPA-H Corten container steel finish with warm terracotta-oxide patina and industrial matte seal.',
+    price: 0,
+    category: 'Container Steel',
+    color: '#8f3822',
+    badge: 'Base Container',
+    specDetail: '1.6mm corrugated SPA-H Corten steel with anti-corrosive clear oxide barrier',
+  },
+  {
+    id: 'cargo-navy',
+    name: 'Marine Cargo Navy',
+    description:
+      'Classic deep maritime ocean-freight navy marine polyurethane coat over deeply corrugated Corten steel walls.',
+    price: 0,
+    category: 'Container Steel',
+    color: '#1e3a5f',
+    badge: 'Traditional Marine',
+    specDetail: 'Marine-grade epoxy primer + RAL 5003 high-build maritime enamel topcoat',
+  },
+  {
+    id: 'industrial-olive',
+    name: 'Expedition Olive Drab',
+    description:
+      'Tactical matte olive steel container coating engineered for desert, forest, and off-grid expeditions.',
+    price: 0,
+    category: 'Container Steel',
+    color: '#3f4d36',
+    badge: 'Expedition Steel',
+    specDetail: 'Low-sheen UV-stabilized industrial alkyd enamel over corrugated steel',
+  },
+
   // --- 12 Factory Catalog Expandable House Exterior Designs (From Official Spec Sheet) ---
   {
     id: 'wenge',
@@ -1784,6 +1992,46 @@ export const MODULAR_ADDONS: AddonOptionItem[] = [
     },
   },
   {
+    id: 'hasRelaxationChair',
+    name: 'Rounded Relaxation Lounge Chair',
+    description:
+      'Sculpted 360° swivel rounded boucle cocoon armchair with curved wraparound armrests, plush dome seat cushion, and contrast lumbar pillow.',
+    price: 480,
+    category: 'Home Furnishings',
+    specDetail: '360° swivel steel plinth, sculpted boucle tub shell + lumbar throw cushion',
+    priceByModel: {
+      'expandable-10ft': 450,
+      'expandable-20ft': 480,
+      'expandable-30ft': 480,
+      'expandable-40ft': 480,
+      'shipping-container-20ft': 480,
+      'shipping-container-40ft': 480,
+      'studio': 480,
+      'one-bedroom': 480,
+      'two-bedroom': 480,
+    },
+  },
+  {
+    id: 'hasCurtains',
+    name: 'Architectural Curtains & Venetian Blinds',
+    description:
+      'Custom-fitted window treatments across all perimeter windows — choose between Venetian Blind horizontal slats, Sheer Linen drapery, Blackout curtains, Dual-Layer tracks, or Roman Linen shades.',
+    price: 420,
+    category: 'Home Furnishings',
+    specDetail: 'Fitted rails + hardware across all active windows (Venetian Blind, Sheer Linen, Blackout, Dual, or Roman)',
+    priceByModel: {
+      'expandable-10ft': 340,
+      'expandable-20ft': 420,
+      'expandable-30ft': 560,
+      'expandable-40ft': 720,
+      'shipping-container-20ft': 390,
+      'shipping-container-40ft': 640,
+      'studio': 420,
+      'one-bedroom': 560,
+      'two-bedroom': 720,
+    },
+  },
+  {
     id: 'hasWardrobe',
     name: 'Custom Fitted Bedroom Wardrobe Suite',
     description:
@@ -1969,25 +2217,47 @@ export const MODULAR_ADDONS: AddonOptionItem[] = [
     },
   },
   {
-    id: 'hasExteriorPergolaDeck',
-    name: 'Front Entry Modular Pergola & Patio Deck',
+    id: 'hasPatioDeck',
+    name: 'Front Entry Composite Patio Deck & Lounge',
     description:
-      'Quick-connect outdoor platform matching the cabin footprint with aluminum pergola overhead structure and weather-resistant composite decking.',
-    price: 3600,
+      'Optional modular front outdoor patio platform matching your cabin footprint with WPC composite decking, concrete leveling piers, entry steps, tempered glass balustrade, and outdoor lounge furnishings.',
+    price: 1900,
     category: 'Outdoor Living',
-    specDetail: 'Composite deck platform matching unit length with adjustable leveling piers and powder-coated trellis',
+    specDetail: 'WPC composite patio deck, access steps, glass balustrade & outdoor lounge seating',
     priceByModel: {
-      'expandable-10ft': 2200,
-      '10ft': 2200,
-      'expandable-20ft': 3600,
-      '20ft': 3600,
-      'expandable-30ft': 4900,
-      '30ft': 4900,
-      'expandable-40ft': 6200,
-      '40ft': 6200,
-      'studio': 3100,
-      'one-bedroom': 4400,
-      'two-bedroom': 5800,
+      'expandable-10ft': 1200,
+      '10ft': 1200,
+      'expandable-20ft': 1900,
+      '20ft': 1900,
+      'expandable-30ft': 2600,
+      '30ft': 2600,
+      'expandable-40ft': 3300,
+      '40ft': 3300,
+      'studio': 1650,
+      'one-bedroom': 2350,
+      'two-bedroom': 3050,
+    },
+  },
+  {
+    id: 'hasExteriorPergolaDeck',
+    name: 'Front Entry Aluminum Louvered Pergola',
+    description:
+      'Optional heavy-duty powder-coated aluminum pergola canopy with structural columns, overhead box beams, perimeter warm LED lighting, and adjustable sun-shading louvers.',
+    price: 2100,
+    category: 'Outdoor Living',
+    specDetail: 'Powder-coated aluminum pergola canopy with adjustable louvers, corner gussets & perimeter LEDs',
+    priceByModel: {
+      'expandable-10ft': 1300,
+      '10ft': 1300,
+      'expandable-20ft': 2100,
+      '20ft': 2100,
+      'expandable-30ft': 2800,
+      '30ft': 2800,
+      'expandable-40ft': 3500,
+      '40ft': 3500,
+      'studio': 1850,
+      'one-bedroom': 2550,
+      'two-bedroom': 3250,
     },
   },
 
@@ -2391,4 +2661,345 @@ export const FLOOR_PLAN_OPTIONS: FloorPlanOption[] = [
       'Accommodates 4–8 Persons with Maximized Rental Yield',
     ],
   },
+
+  // =========================================================================
+  // TRADITIONAL SHIPPING CONTAINER FLOOR PLANS (20FT & 40FT)
+  // =========================================================================
+  {
+    id: 'container-base-shell',
+    name: 'Base Option (Turnkey Container Studio)',
+    tagline: 'Base Included ($0) · Windows, Doors, Kitchen, Toilet & Bath, Electricals, Plumbing, Walls & Floor',
+    bedrooms: 0,
+    bathrooms: 1,
+    livingRooms: 1,
+    description:
+      'Turnkey open-plan shipping container base model complete with architectural windows, glazed front entry door & twin end cargo doors, detailed L-shaped quartz kitchenette, enclosed toilet & bath pod, factory electricals, pre-plumbed PEX lines, insulated interior walls, and finished flooring. Ready to live or work—add bedrooms, sofa, pergola, or patio anytime.',
+    price: 0,
+    isAvailable: true,
+    isActive: true,
+    availableModels: ['shipping-container-20ft', 'shipping-container-40ft'],
+    priceByModel: {
+      'shipping-container-20ft': 0,
+      'shipping-container-40ft': 0,
+    },
+    badge: 'Base Option ($0 Included)',
+    recommendedFor: 'Turnkey open studio, ADU, office suite, or customizable base home with kitchen, bath, windows & MEP done',
+    features: [
+      'Perimeter Windows, Glazed Entry Door & Twin End Cargo Doors Installed',
+      'Detailed L-Shaped Quartz Kitchenette + Enclosed Toilet, Vanity & Walk-In Shower',
+      '100A Electrical Panel, Conduit, LED Lights & Pre-Plumbed PEX/Drain Manifold',
+      'Insulated Interior Walls & Finished Flooring (No Bedrooms or Loose Furniture)',
+      'Included at $0 — Add Bedrooms, Sofa, Pergola, or Patio À La Carte',
+    ],
+  },
+  {
+    id: 'container-1bed-studio',
+    name: '1 Bedroom, Kitchen, Toilet & Bath Studio',
+    tagline: '20FT & 40FT Container · 1 Private Bedroom, L-Shaped Kitchen, Toilet & Bath',
+    bedrooms: 1,
+    bathrooms: 1,
+    livingRooms: 1,
+    description:
+      'Complete 1-bedroom container home with an enclosed master sleeping suite, separate toilet & rainfall shower bathroom pod, detailed L-shaped quartz kitchen counter with workstation sink, oven & induction cooktop, and compact dining/living zone with zero overlap.',
+    price: 950,
+    isAvailable: true,
+    isActive: true,
+    availableModels: ['shipping-container-20ft', 'shipping-container-40ft'],
+    priceByModel: {
+      'shipping-container-20ft': 950,
+      'shipping-container-40ft': 1200,
+    },
+    badge: '1 Bed · Kitchen · Bath',
+    recommendedFor: '20FT & 40FT tiny home, backyard guest suite, rental Airbnb cabin, and eco-lodges',
+    features: [
+      'Private Enclosed 1-Bedroom Suite with Acoustic Partition & Door',
+      'Enclosed Restroom Pod with Porcelain Toilet, Vanity Sink & Walk-In Shower',
+      'L-Shaped Quartz Kitchen with Workstation Sink, Built-In Oven & Induction Cooktop',
+      'Aligned Front Glazed Entry Door & Perimeter Low-E Windows',
+    ],
+  },
+  {
+    id: 'container-1bed-lounge',
+    name: '1 Bedroom, Kitchen, Toilet, Bath & Lounge',
+    tagline: '1 Enclosed Bedroom, L-Shaped Kitchen, Toilet & Bath + Living Lounge',
+    bedrooms: 1,
+    bathrooms: 1,
+    livingRooms: 1,
+    description:
+      'Full-featured 1-bedroom container residence with an enclosed private bedroom, dedicated toilet & walk-in bath compartment, detailed L-shaped quartz kitchen, and a front-facing loveseat lounge beneath natural daylight glazing.',
+    price: 1250,
+    isAvailable: true,
+    isActive: true,
+    availableModels: ['shipping-container-20ft', 'shipping-container-40ft'],
+    priceByModel: {
+      'shipping-container-20ft': 1250,
+      'shipping-container-40ft': 1550,
+    },
+    badge: 'Executive 1-Bed Suite',
+    recommendedFor: 'Full-time 20FT or 40FT residential living, hillside cabins, and executive studios',
+    features: [
+      'Enclosed Master Bedroom with Dedicated Doorway & Optional Wardrobe',
+      'Separated Toilet, Vanity & Walk-In Shower Wet Bath Compartment',
+      'L-Shaped Quartz Kitchen Opposite Front Loveseat Lounge & Walkway',
+      'Clear 90cm+ Corridors & Zero Fixture Overlap Across 20FT/40FT Shells',
+    ],
+  },
+  {
+    id: 'container-2bed-split',
+    name: '2 Bedrooms, 1 Restroom, 1 Living Lounge',
+    tagline: '40FT Exclusive · Dual-End Private Bedrooms Flanking Central Lounge & Bath',
+    bedrooms: 2,
+    bathrooms: 1,
+    livingRooms: 1,
+    description:
+      'Maximizes 40ft High-Cube capacity with two private bedrooms positioned at opposite ends for acoustic privacy, flanking a central living & L-shaped kitchenette foyer with an enclosed toilet & bath.',
+    price: 1950,
+    isAvailable: true,
+    isActive: true,
+    availableModels: ['shipping-container-40ft'],
+    priceByModel: {
+      'shipping-container-40ft': 1950,
+    },
+    badge: '40FT 2-Bed Layout',
+    recommendedFor: 'Families, workforce lodging, twin-guest resort cabins, and 40FT rentals',
+    features: [
+      'Two Private End Bedrooms with Individual Interior Doors (40FT Only)',
+      'Central Entry Foyer with L-Shaped Quartz Kitchen & Living Area',
+      'Central Enclosed Bathroom with Toilet, Vanity & Walk-In Shower',
+      'Supports Dual Side Windows + Rooftop Terrace Access',
+    ],
+  },
 ];
+
+// =========================================================================
+// 11. TRADITIONAL SHIPPING CONTAINER WINDOW SIZES & PER-WALL SLOTS
+// =========================================================================
+export interface ContainerWindowSizeSpec {
+  id: ContainerWindowSize;
+  name: string;
+  shortLabel: string;
+  dimensionsLabel: string;
+  widthM: number;
+  heightM: number;
+  bottomOffset: number;
+  price: number;
+}
+
+export const CONTAINER_WINDOW_SIZE_OPTIONS: ContainerWindowSizeSpec[] = [
+  {
+    id: 'none',
+    name: 'Solid Corten Steel (No Window)',
+    shortLabel: 'None',
+    dimensionsLabel: 'Closed Steel',
+    widthM: 0,
+    heightM: 0,
+    bottomOffset: 1.18,
+    price: 0,
+  },
+  {
+    id: 'compact',
+    name: 'Compact Horizontal Vent',
+    shortLabel: 'Compact',
+    dimensionsLabel: '950 × 520 mm',
+    widthM: 0.95,
+    heightM: 0.52,
+    bottomOffset: 1.56,
+    price: 220,
+  },
+  {
+    id: 'standard',
+    name: 'Standard Architectural',
+    shortLabel: 'Standard',
+    dimensionsLabel: '1000 × 900 mm',
+    widthM: 1.0,
+    heightM: 0.9,
+    bottomOffset: 1.18,
+    price: 380,
+  },
+  {
+    id: 'wide',
+    name: 'Wide Landscape',
+    shortLabel: 'Wide',
+    dimensionsLabel: '1400 × 960 mm',
+    widthM: 1.4,
+    heightM: 0.96,
+    bottomOffset: 1.14,
+    price: 560,
+  },
+  {
+    id: 'panoramic',
+    name: 'Panoramic Full-Height',
+    shortLabel: 'Panoramic',
+    dimensionsLabel: '1400 × 1920 mm',
+    widthM: 1.4,
+    heightM: 1.92,
+    bottomOffset: 0.24,
+    price: 780,
+  },
+];
+
+export type ContainerWindowSlotKey = keyof ContainerWindowsConfig;
+
+export interface ContainerWindowSlotMeta {
+  key: ContainerWindowSlotKey;
+  wall: 'front' | 'back' | 'side';
+  label: string;
+  zoneHint20ft: string;
+  zoneHint40ft: string;
+  only40ft?: boolean;
+}
+
+export const CONTAINER_WINDOW_SLOTS: ContainerWindowSlotMeta[] = [
+  {
+    key: 'frontLeft',
+    wall: 'front',
+    label: 'Front Left Window (+Z)',
+    zoneHint20ft: 'Bedroom 1 Front',
+    zoneHint40ft: 'Bedroom 1 Front',
+  },
+  {
+    key: 'frontCenter',
+    wall: 'front',
+    label: 'Front Center Window (+Z)',
+    zoneHint20ft: 'Central Foyer',
+    zoneHint40ft: 'Kitchen & Dining Front',
+    only40ft: true,
+  },
+  {
+    key: 'frontRight',
+    wall: 'front',
+    label: 'Front Right Window (+Z)',
+    zoneHint20ft: 'Kitchen & Lounge Front',
+    zoneHint40ft: 'East Lounge / Bed 2 Front',
+  },
+  {
+    key: 'backLeft',
+    wall: 'back',
+    label: 'Back Left Window (-Z)',
+    zoneHint20ft: 'Bedroom 1 Rear',
+    zoneHint40ft: 'Bedroom 1 Rear',
+  },
+  {
+    key: 'backCenter',
+    wall: 'back',
+    label: 'Back Center Window (-Z)',
+    zoneHint20ft: 'Galley Rear',
+    zoneHint40ft: 'Galley Kitchen Backsplash',
+    only40ft: true,
+  },
+  {
+    key: 'backRight',
+    wall: 'back',
+    label: 'Back Right Window (-Z)',
+    zoneHint20ft: 'Galley Kitchen Backsplash',
+    zoneHint40ft: 'East Lounge / Bed 2 Rear',
+  },
+  {
+    key: 'sideLeft',
+    wall: 'side',
+    label: 'Left Side End Window (-X)',
+    zoneHint20ft: 'West End Wall (Bedroom 1)',
+    zoneHint40ft: 'West End Wall (Bedroom 1)',
+  },
+  {
+    key: 'sideRight',
+    wall: 'side',
+    label: 'Right Side / Cargo End Window (+X)',
+    zoneHint20ft: 'East Cargo Doors Inset',
+    zoneHint40ft: 'East Cargo Doors Inset',
+  },
+];
+
+export const hasActiveContainerWindows = (cw?: Partial<ContainerWindowsConfig>): boolean => {
+  if (!cw) return false;
+  return Boolean(
+    (cw.frontLeft && cw.frontLeft !== 'none') ||
+    (cw.frontCenter && cw.frontCenter !== 'none') ||
+    (cw.frontRight && cw.frontRight !== 'none') ||
+    (cw.backLeft && cw.backLeft !== 'none') ||
+    (cw.backCenter && cw.backCenter !== 'none') ||
+    (cw.backRight && cw.backRight !== 'none') ||
+    (cw.sideLeft && cw.sideLeft !== 'none') ||
+    (cw.sideRight && cw.sideRight !== 'none')
+  );
+};
+
+export const resolveContainerWindowsConfig = (
+  state: Pick<CustomizationState, 'modelId'> &
+    Partial<
+      Pick<
+        CustomizationState,
+        | 'floorPlan'
+        | 'containerWindows'
+        | 'hasKitchenetteModule'
+        | 'hasLuxuryBathPod'
+        | 'hasLuxuryBedSuite'
+        | 'hasLivingSofa'
+        | 'hasRelaxationChair'
+        | 'hasWardrobe'
+        | 'hasTvConsole'
+      >
+    >
+): Required<ContainerWindowsConfig> => {
+  const is40ft = state.modelId.includes('40ft');
+  const cw = state.containerWindows;
+  return {
+    frontLeft: cw?.frontLeft ?? 'panoramic',
+    frontCenter: is40ft ? (cw?.frontCenter ?? 'standard') : 'none',
+    frontRight: cw?.frontRight ?? 'panoramic',
+    backLeft: cw?.backLeft ?? 'standard',
+    backCenter: is40ft ? (cw?.backCenter ?? 'compact') : 'none',
+    backRight: cw?.backRight ?? (is40ft ? 'standard' : 'compact'),
+    sideLeft: cw?.sideLeft ?? 'none',
+    sideRight: cw?.sideRight ?? 'panoramic',
+  };
+};
+
+export const getContainerWindowsExtraCost = (
+  state: Pick<
+    CustomizationState,
+    | 'modelId'
+    | 'floorPlan'
+    | 'containerWindows'
+    | 'hasKitchenetteModule'
+    | 'hasLuxuryBathPod'
+    | 'hasLuxuryBedSuite'
+    | 'hasLivingSofa'
+    | 'hasRelaxationChair'
+    | 'hasWardrobe'
+    | 'hasTvConsole'
+  >
+): number => {
+  if (!state.modelId.includes('shipping-container')) return 0;
+  const is40ft = state.modelId.includes('40ft');
+
+  const resolved = resolveContainerWindowsConfig(state);
+  const priceMap: Record<ContainerWindowSize, number> = {
+    none: 0,
+    compact: 220,
+    standard: 380,
+    wide: 560,
+    panoramic: 780,
+  };
+  const includedFrontOuterCredit = priceMap.panoramic;
+  const includedFrontCenterCredit = priceMap.standard;
+  const includedBackSideCredit = priceMap.standard;
+  const includedVentCredit = priceMap.compact;
+  const includedCargoCredit = priceMap.panoramic;
+
+  let total = 0;
+  total += Math.max(0, priceMap[resolved.frontLeft] - includedFrontOuterCredit);
+  total += Math.max(0, priceMap[resolved.frontRight] - includedFrontOuterCredit);
+  if (is40ft) {
+    total += Math.max(0, priceMap[resolved.frontCenter] - includedFrontCenterCredit);
+    total += Math.max(0, priceMap[resolved.backCenter] - includedVentCredit);
+    total += Math.max(0, priceMap[resolved.backRight] - includedBackSideCredit);
+  } else {
+    total += Math.max(0, priceMap[resolved.backRight] - includedVentCredit);
+  }
+  total += Math.max(0, priceMap[resolved.backLeft] - includedBackSideCredit);
+  total += priceMap[resolved.sideLeft];
+  total += Math.max(0, priceMap[resolved.sideRight] - includedCargoCredit);
+  return total;
+};
+

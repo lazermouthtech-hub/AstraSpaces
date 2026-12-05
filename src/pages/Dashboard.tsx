@@ -393,7 +393,7 @@ export default function Dashboard() {
   // Model Availability Management State & Helpers
   const [modelSearch, setModelSearch] = useState('');
   const [modelStatusFilter, setModelStatusFilter] = useState<'all' | 'public' | 'hidden'>('all');
-  const [modelSeriesFilterTab, setModelSeriesFilterTab] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding'>('all');
+  const [modelSeriesFilterTab, setModelSeriesFilterTab] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding' | 'shipping-container'>('all');
 
   const isModelAvailable = (model: any) => model.isAvailable !== false && model.isActive !== false;
 
@@ -443,6 +443,8 @@ export default function Dashboard() {
           ? m.series === 'space-capsule' || m.id.includes('space-capsule')
           : seriesKey === 'folding'
           ? m.series === 'folding' || m.id.includes('folding') || m.id.includes('assembly')
+          : seriesKey === 'shipping-container'
+          ? m.series === 'shipping-container' || m.id.includes('shipping-container')
           : true;
 
       if (match) {
@@ -505,11 +507,13 @@ export default function Dashboard() {
       const isApp = m.series === 'apple-cabin' || m.id === 'studio' || m.id === 'one-bedroom' || m.id === 'two-bedroom' || m.id.includes('apple');
       const isSpace = m.series === 'space-capsule' || m.id.includes('space-capsule');
       const isFold = m.series === 'folding' || m.id.includes('folding') || m.id.includes('assembly');
+      const isContainer = m.series === 'shipping-container' || m.id.includes('shipping-container');
 
       if (modelSeriesFilterTab === 'expandable' && !isExp) return false;
       if (modelSeriesFilterTab === 'apple-cabin' && !isApp) return false;
       if (modelSeriesFilterTab === 'space-capsule' && !isSpace) return false;
       if (modelSeriesFilterTab === 'folding' && !isFold) return false;
+      if (modelSeriesFilterTab === 'shipping-container' && !isContainer) return false;
     }
 
     // Search query
@@ -1656,6 +1660,7 @@ export default function Dashboard() {
                       { id: 'apple-cabin', label: 'Apple Cabin' },
                       { id: 'space-capsule', label: 'Space Capsule' },
                       { id: 'folding', label: 'Folding / Fast Pack' },
+                      { id: 'shipping-container', label: 'Shipping Containers' },
                     ].map((tab) => {
                       const isSelected = modelSeriesFilterTab === tab.id;
                       return (

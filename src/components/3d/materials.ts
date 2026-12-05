@@ -1747,6 +1747,298 @@ export function createAcBrandBadgeTexture(): THREE.CanvasTexture {
   });
 }
 
+export function createCorrugatedBumpTexture(): THREE.CanvasTexture {
+  return getCachedProceduralTexture('container-corrugated-bump', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const period = 64;
+      for (let x = 0; x < 512; x++) {
+        const phase = (x % period) / period;
+        // Trapezoidal ISO shipping container corrugation profile (crest centered at 0.28, span 0.05..0.51)
+        let heightVal = 0.0;
+        if (phase < 0.05) heightVal = phase / 0.05;
+        else if (phase < 0.51) heightVal = 1.0;
+        else if (phase < 0.62) heightVal = 1.0 - (phase - 0.51) / 0.11;
+        else heightVal = 0.0;
+        const g = Math.round(35 + heightVal * 210);
+        ctx.fillStyle = `rgb(${g},${g},${g})`;
+        ctx.fillRect(x, 0, 1, 512);
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(3, 1);
+    return texture;
+  });
+}
+
+export function createCortenSteelTexture(baseHex: string, darkHex: string): THREE.CanvasTexture {
+  return getCachedProceduralTexture(`corten-steel-${baseHex}-${darkHex}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Subtle trapezoidal corrugation AO shadows along X aligned to bump crest (0.05..0.51)
+      const period = 64;
+      for (let x = 0; x < 512; x++) {
+        const phase = (x % period) / period;
+        if (phase >= 0.51 && phase < 0.63) {
+          ctx.fillStyle = 'rgba(0,0,0,0.20)';
+          ctx.fillRect(x, 0, 1, 512);
+        } else if (phase < 0.06) {
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          ctx.fillRect(x, 0, 1, 512);
+        } else if (phase >= 0.63) {
+          ctx.fillStyle = 'rgba(0,0,0,0.09)';
+          ctx.fillRect(x, 0, 1, 512);
+        }
+      }
+
+      // Subtle vertical weathering streaks
+      ctx.fillStyle = darkHex;
+      for (let i = 0; i < 650; i++) {
+        const wx = Math.floor(Math.random() * 512);
+        const wy = Math.floor(Math.random() * 512);
+        const h = Math.floor(Math.random() * 28 + 6);
+        ctx.globalAlpha = 0.06 + Math.random() * 0.1;
+        ctx.fillRect(wx, wy, 2, h);
+      }
+      ctx.globalAlpha = 1;
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(3, 1);
+    return texture;
+  });
+}
+
+export function createContainerFrameTexture(baseHex: string, darkHex: string): THREE.CanvasTexture {
+  return getCachedProceduralTexture(`corten-frame-${baseHex}-${darkHex}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = darkHex;
+      for (let i = 0; i < 220; i++) {
+        const wx = Math.floor(Math.random() * 256);
+        const wy = Math.floor(Math.random() * 256);
+        const h = Math.floor(Math.random() * 18 + 4);
+        ctx.globalAlpha = 0.04 + Math.random() * 0.06;
+        ctx.fillRect(wx, wy, 2, h);
+      }
+      ctx.globalAlpha = 1;
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(2, 1);
+    return texture;
+  });
+}
+
+export function createFlutedBumpTexture(): THREE.CanvasTexture {
+  return getCachedProceduralTexture('container-fluted-bump', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const period = 64; // 8 vertical flutes per texture wrap * repeat 12 = 96 flutes per 5.76m (60mm slat pitch)
+      for (let x = 0; x < 512; x++) {
+        const phase = (x % period) / period;
+        let heightVal = 0.0;
+        if (phase < 0.08) heightVal = phase / 0.08;
+        else if (phase < 0.56) heightVal = 1.0;
+        else if (phase < 0.66) heightVal = 1.0 - (phase - 0.56) / 0.10;
+        else heightVal = 0.0;
+        const g = Math.round(20 + heightVal * 230);
+        ctx.fillStyle = `rgb(${g},${g},${g})`;
+        ctx.fillRect(x, 0, 1, 512);
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(12, 1);
+    return texture;
+  });
+}
+
+export function createFlutedCladdingTexture(
+  baseHex: string,
+  recessHex: string,
+  highlightHex: string,
+  grainHex: string,
+  isWoodGrain: boolean
+): THREE.CanvasTexture {
+  return getCachedProceduralTexture(
+    `fluted-cladding-${baseHex}-${recessHex}-${isWoodGrain ? 'wood' : 'matte'}`,
+    () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 512, 512);
+
+        const period = 64;
+        for (let x = 0; x < 512; x++) {
+          const phase = (x % period) / period;
+          if (phase < 0.08) {
+            // Left bevel edge catching light
+            ctx.fillStyle = highlightHex;
+            ctx.fillRect(x, 0, 1, 512);
+          } else if (phase < 0.56) {
+            // Slat front face with subtle tonal crown variation
+            ctx.fillStyle = phase < 0.16 ? highlightHex : baseHex;
+            ctx.fillRect(x, 0, 1, 512);
+          } else if (phase < 0.65) {
+            // Right bevel drop-off shadow
+            ctx.fillStyle = 'rgba(0,0,0,0.28)';
+            ctx.fillRect(x, 0, 1, 512);
+          } else {
+            // Deep fluted shadow groove channel between slats
+            ctx.fillStyle = recessHex;
+            ctx.fillRect(x, 0, 1, 512);
+          }
+        }
+
+        // Crisp subtle vertical grain / WPC surface variation per slat (deterministic pseudo-random)
+        let seed = 1337;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+
+        const grainCount = isWoodGrain ? 900 : 320;
+        ctx.fillStyle = grainHex;
+        for (let i = 0; i < grainCount; i++) {
+          const slatIdx = Math.floor(rand() * 8);
+          const gx = slatIdx * period + 6 + Math.floor(rand() * 28);
+          const gy = Math.floor(rand() * 512);
+          const gh = Math.floor(14 + rand() * (isWoodGrain ? 72 : 34));
+          ctx.globalAlpha = isWoodGrain ? 0.08 + rand() * 0.14 : 0.04 + rand() * 0.06;
+          ctx.fillRect(gx, gy, isWoodGrain ? 1.5 : 1, gh);
+        }
+
+        if (isWoodGrain) {
+          ctx.fillStyle = highlightHex;
+          for (let i = 0; i < 350; i++) {
+            const slatIdx = Math.floor(rand() * 8);
+            const gx = slatIdx * period + 7 + Math.floor(rand() * 26);
+            const gy = Math.floor(rand() * 512);
+            const gh = Math.floor(16 + rand() * 58);
+            ctx.globalAlpha = 0.06 + rand() * 0.1;
+            ctx.fillRect(gx, gy, 1, gh);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(12, 1);
+      return texture;
+    }
+  );
+}
+
+export function create10ApplesBrandWrapTexture(): THREE.CanvasTexture {
+  return getCachedProceduralTexture('container-brand-10apples-lime', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2048;
+    canvas.height = 1152;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Exact electric lime base (#7fff00) matching branding_96a37264.png
+      ctx.fillStyle = '#7fff00';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Clean fallback typography until the high-res 4400x2475 PNG finishes decoding
+      ctx.fillStyle = '#050505';
+      ctx.font = 'bold 185px sans-serif';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('10apples', 88, canvas.height - 72);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.anisotropy = 8;
+
+    if (typeof Image !== 'undefined') {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (ctx) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          texture.needsUpdate = true;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('threeviewer-request-render'));
+          }
+        }
+      };
+      img.src = '/assets/aistudio/branding_96a37264.png';
+    }
+    return texture;
+  });
+}
+
+export function createContainerDataPlateTexture(is40ft: boolean): THREE.CanvasTexture {
+  return getCachedProceduralTexture(`container-data-plate-${is40ft ? '40' : '20'}`, () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 384;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 512, 384);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(12, 12, 488, 360);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(24, 24, 464, 68);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 34px monospace';
+      ctx.fillText(is40ft ? '10APU 45G1 · 40HC' : '10APU 25G1 · 20HC', 44, 70);
+
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 24px monospace';
+      ctx.fillText('CSC SAFETY APPROVED', 42, 134);
+      ctx.font = '20px monospace';
+      ctx.fillText(is40ft ? 'MAX. GROSS:  30,480 KG' : 'MAX. GROSS:  30,480 KG', 42, 184);
+      ctx.fillText(is40ft ? 'TARE:         3,900 KG' : 'TARE:         2,350 KG', 42, 222);
+      ctx.fillText(is40ft ? 'NET:         26,580 KG' : 'NET:         28,130 KG', 42, 260);
+      ctx.fillText(is40ft ? 'CU. CAP.:     76.4 m³' : 'CU. CAP.:     37.4 m³', 42, 298);
+
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(42, 326, 428, 16);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  });
+}
+
 export interface MaterialLibrary {
   wallMaterial: THREE.MeshPhysicalMaterial;
   chassisMaterial: THREE.MeshStandardMaterial;
@@ -1821,6 +2113,9 @@ export interface MaterialLibrary {
   acBrassMaterial: THREE.MeshStandardMaterial;
   acRubberPadMaterial: THREE.MeshStandardMaterial;
   acBadgeMaterial: THREE.MeshStandardMaterial;
+  corrugatedContainerMaterial: THREE.MeshPhysicalMaterial;
+  containerFrameMaterial: THREE.MeshPhysicalMaterial;
+  containerDataPlateMaterial: THREE.MeshStandardMaterial;
 }
 
 export function createMaterialLibrary(
@@ -1836,6 +2131,9 @@ export function createMaterialLibrary(
   let wallMap: THREE.Texture | null = null;
   let wallBumpMap: THREE.Texture | null = null;
   let wallBumpScale = 0.04;
+  let containerFrameMap: THREE.Texture | null = null;
+  let isFlutedContainer = false;
+  let isBrandWrapContainer = false;
 
   switch (state.wallCladding) {
     // --- 12 Factory Catalog Expandable House Exterior Designs ---
@@ -2008,6 +2306,80 @@ export function createMaterialLibrary(
       wallBumpScale = 0.08;
       break;
     case 'wpc-nordic-oak':
+      break;
+    case 'corten-oxide':
+      wallMap = createCortenSteelTexture('#8f3822', '#5f2213');
+      containerFrameMap = createContainerFrameTexture('#8f3822', '#5f2213');
+      wallBumpMap = createCorrugatedBumpTexture();
+      wallBumpScale = 0.09;
+      wallRoughness = 0.62;
+      wallMetalness = 0.35;
+      break;
+    case 'cargo-navy':
+      wallMap = createCortenSteelTexture('#1e3a5f', '#13263f');
+      containerFrameMap = createContainerFrameTexture('#1e3a5f', '#13263f');
+      wallBumpMap = createCorrugatedBumpTexture();
+      wallBumpScale = 0.09;
+      wallRoughness = 0.36;
+      wallMetalness = 0.42;
+      break;
+    case 'industrial-olive':
+      wallMap = createCortenSteelTexture('#3f4d36', '#273121');
+      containerFrameMap = createContainerFrameTexture('#3f4d36', '#273121');
+      wallBumpMap = createCorrugatedBumpTexture();
+      wallBumpScale = 0.09;
+      wallRoughness = 0.56;
+      wallMetalness = 0.32;
+      break;
+    case 'fluted-antracite':
+      isFlutedContainer = true;
+      wallColor = '#252321';
+      wallMap = createFlutedCladdingTexture('#282523', '#0e0d0c', '#3c3834', '#181615', false);
+      containerFrameMap = createContainerFrameTexture('#1c1b1a', '#0f0e0d');
+      wallBumpMap = createFlutedBumpTexture();
+      wallBumpScale = 0.095;
+      wallRoughness = 0.64;
+      wallMetalness = 0.08;
+      break;
+    case 'fluted-walnut':
+      isFlutedContainer = true;
+      wallColor = '#9b7653';
+      wallMap = createFlutedCladdingTexture('#9f7852', '#3d2817', '#bc956d', '#755333', true);
+      containerFrameMap = createContainerFrameTexture('#1e2022', '#121314');
+      wallBumpMap = createFlutedBumpTexture();
+      wallBumpScale = 0.095;
+      wallRoughness = 0.58;
+      wallMetalness = 0.04;
+      break;
+    case 'fluted-oak':
+      isFlutedContainer = true;
+      wallColor = '#6d523e';
+      wallMap = createFlutedCladdingTexture('#705440', '#2a1c13', '#8b6d56', '#503928', true);
+      containerFrameMap = createContainerFrameTexture('#1e2022', '#121314');
+      wallBumpMap = createFlutedBumpTexture();
+      wallBumpScale = 0.095;
+      wallRoughness = 0.60;
+      wallMetalness = 0.04;
+      break;
+    case 'fluted-pale-oak':
+      isFlutedContainer = true;
+      wallColor = '#d6c4ae';
+      wallMap = createFlutedCladdingTexture('#d9c7b1', '#776754', '#ebe0d2', '#b6a38d', true);
+      containerFrameMap = createContainerFrameTexture('#232528', '#141517');
+      wallBumpMap = createFlutedBumpTexture();
+      wallBumpScale = 0.095;
+      wallRoughness = 0.62;
+      wallMetalness = 0.04;
+      break;
+    case 'brand-10apples-lime':
+      isBrandWrapContainer = true;
+      wallColor = '#7fff00';
+      wallMap = create10ApplesBrandWrapTexture();
+      containerFrameMap = createContainerFrameTexture('#7fff00', '#6fe000');
+      wallBumpMap = null;
+      wallBumpScale = 0;
+      wallRoughness = 0.36;
+      wallMetalness = 0.10;
       break;
   }
 
@@ -2985,6 +3357,29 @@ export function createMaterialLibrary(
       map: createAcBrandBadgeTexture(),
       roughness: 0.28,
       metalness: 0.55,
+    }),
+    corrugatedContainerMaterial: new THREE.MeshPhysicalMaterial({
+      color: wallMap ? new THREE.Color('#ffffff') : new THREE.Color(wallColor),
+      map: wallMap,
+      roughness: isBrandWrapContainer ? 0.36 : isFlutedContainer ? wallRoughness : Math.max(0.32, wallRoughness),
+      metalness: isBrandWrapContainer ? 0.10 : isFlutedContainer ? wallMetalness : Math.max(0.28, wallMetalness),
+      clearcoat: isBrandWrapContainer ? 0.18 : wallClearcoat,
+      bumpMap: isBrandWrapContainer ? null : wallBumpMap || createCorrugatedBumpTexture(),
+      bumpScale: isBrandWrapContainer ? 0 : wallBumpMap ? Math.max(wallBumpScale, 0.08) : 0.11,
+      side: THREE.DoubleSide,
+    }),
+    containerFrameMaterial: new THREE.MeshPhysicalMaterial({
+      color: (containerFrameMap || wallMap) ? new THREE.Color('#ffffff') : new THREE.Color(wallColor),
+      map: containerFrameMap || wallMap,
+      roughness: isBrandWrapContainer ? 0.36 : isFlutedContainer ? 0.42 : Math.max(0.34, wallRoughness),
+      metalness: isBrandWrapContainer ? 0.12 : isFlutedContainer ? 0.55 : Math.max(0.30, wallMetalness),
+      clearcoat: isBrandWrapContainer ? 0.18 : wallClearcoat,
+      side: THREE.DoubleSide,
+    }),
+    containerDataPlateMaterial: new THREE.MeshStandardMaterial({
+      map: createContainerDataPlateTexture(Boolean(state.modelId && state.modelId.includes('40ft'))),
+      roughness: 0.35,
+      metalness: 0.45,
     }),
   };
 }

@@ -174,8 +174,11 @@ export const AppConfigProvider = ({ children }: { children: ReactNode }) => {
           if (parsedArr.length === 0) return []; // User deleted all items or cleared list
           const result = parsedArr.map((p: any) => {
             const defOpt = defaultArr.find((d: any) => d.id === p.id);
-            const baseName = p.name || defOpt?.name || '';
-            const baseDesc = p.description || defOpt?.description || '';
+            const isLegacyCombinedPergola =
+              p.id === 'hasExteriorPergolaDeck' &&
+              p.name === 'Front Entry Modular Pergola & Patio Deck';
+            const baseName = isLegacyCombinedPergola ? defOpt?.name || '' : (p.name || defOpt?.name || '');
+            const baseDesc = isLegacyCombinedPergola ? defOpt?.description || '' : (p.description || defOpt?.description || '');
             return {
               ...(defOpt || {}),
               ...p,
@@ -183,7 +186,9 @@ export const AppConfigProvider = ({ children }: { children: ReactNode }) => {
               color: p.color || defOpt?.color,
               badge: p.badge || defOpt?.badge,
               category: p.category || defOpt?.category,
-              specDetail: p.specDetail !== undefined ? p.specDetail : defOpt?.specDetail,
+              specDetail: isLegacyCombinedPergola
+                ? defOpt?.specDetail
+                : (p.specDetail !== undefined ? p.specDetail : defOpt?.specDetail),
               description: cleanText(baseDesc) || cleanText(defOpt?.description || ''),
               isAvailable: p.isAvailable !== undefined ? Boolean(p.isAvailable) : true,
               isActive: p.isActive !== undefined ? Boolean(p.isActive) : true,

@@ -687,6 +687,84 @@ const RAW_MODELS: ModelSpecification[] = [
       loading: '12 units per 40HQ container',
     },
   },
+
+  // ==========================================
+  // 5. TRADITIONAL SHIPPING CONTAINER SERIES
+  // ==========================================
+  {
+    id: 'shipping-container-20ft',
+    name: '20FT Traditional Shipping Container',
+    series: 'shipping-container',
+    tagline: 'ISO 20ft High-Cube Corrugated Steel · Turnkey Base Studio or Custom Conversion',
+    sqft: 160,
+    areaM2: 14.8,
+    weightKg: 2350,
+    dimensions: {
+      lengthFt: 20,
+      widthFt: 8,
+      heightFt: 9.5,
+      metricStr: '6,058mm × 2,438mm × 2,896mm',
+    },
+    basePrice: 12800,
+    leadTime: '8-10 Weeks',
+    bedrooms: 0,
+    bathrooms: 1,
+    description:
+      'Authentic ISO 20ft High-Cube corrugated Corten steel shipping container with twin lockable cargo end-doors and glazed patio entrance. The Base Option ($0) comes finished with windows, doors, kitchenette, enclosed toilet & bath, full electricals, pre-plumbed PEX lines, insulated walls, and finished flooring—ready to customize with bedrooms, sofa, pergola, or patio.',
+    includedFeatures: [
+      'Genuine SPA-H weathering Corten steel corrugated shell + insulated interior walls',
+      'Glazed front entry door, architectural windows & twin 270° lockable cargo doors',
+      'Turnkey Base Studio ($0): Kitchenette + enclosed toilet, vanity & walk-in shower',
+      'Pre-wired 100A electrical distribution panel, outlets, LED downlights & PEX plumbing',
+      '28mm marine subfloor with finished SPC interior flooring',
+      'Upgradeable to 1-Bedroom layout, custom back/side windows, pergola, patio & solar',
+    ],
+    specsHighlights: {
+      frame: 'ISO 1496 Corten-A steel corner posts, bottom side rails & 8 corner castings',
+      walls: '1.6mm–2.0mm corrugated SPA-H steel with insulated bamboo-charcoal interior walls',
+      flooring: '28mm marine subfloor with finished SPC plank flooring',
+      windows: 'Glazed front door, twin cargo doors & customizable front/back/side windows',
+      power: 'Pre-installed 100A–200A breaker panel, wiring, LEDs & PEX plumbing manifold',
+      loading: 'CSC-certified for direct container ship, rail & tilt-bed crane delivery',
+    },
+  },
+  {
+    id: 'shipping-container-40ft',
+    name: '40FT Traditional Shipping Container',
+    series: 'shipping-container',
+    tagline: 'ISO 40ft High-Cube Flagship · Turnkey Base Studio or Custom 1–2 Bed Residence',
+    sqft: 320,
+    areaM2: 29.7,
+    weightKg: 3900,
+    dimensions: {
+      lengthFt: 40,
+      widthFt: 8,
+      heightFt: 9.5,
+      metricStr: '12,192mm × 2,438mm × 2,896mm',
+    },
+    basePrice: 21500,
+    leadTime: '8-10 Weeks',
+    bedrooms: 0,
+    bathrooms: 1,
+    description:
+      'Full-length 40ft High-Cube ISO corrugated Corten steel container home with twin cargo end-doors and glazed entry facade. Starts with the Base Option ($0) completed with windows, doors, linear galley kitchenette, enclosed toilet & bath, electricals, plumbing, insulated walls, and finished flooring—customizable into 1- or 2-bedroom layouts.',
+    includedFeatures: [
+      '40ft High-Cube SPA-H Corten steel shell with insulated interior wall lining',
+      'Twin lockable cargo doors + glazed front entry door & front/back/side windows',
+      'Turnkey Base Studio ($0): Galley kitchenette + enclosed toilet & shower bath',
+      'Full factory electrical breaker panel, LED lighting & pre-plumbed PEX/drain manifold',
+      '28mm marine plywood deck finished with custom SPC interior flooring',
+      'Upgradeable to 1- or 2-bedroom layouts, sofa, pergola, patio deck & rooftop terrace',
+    ],
+    specsHighlights: {
+      frame: '40ft High-Cube ISO Corten-A perimeter rails, corner posts & gooseneck tunnel',
+      walls: 'Corrugated Corten weathering steel shell with insulated interior panel lining',
+      flooring: '28mm marine plywood deck finished with waterproof SPC flooring',
+      windows: 'Glazed entry door, twin cargo doors & configurable front/back/side windows',
+      power: 'Pre-installed 100A/200A electrical panel, wiring & PEX plumbing manifold',
+      loading: 'Ships globally as a single CSC-certified 40HQ ocean freight container',
+    },
+  },
 ];
 
 export const BASE_MODELS: ModelSpecification[] = RAW_MODELS.map((model) => ({

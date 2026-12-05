@@ -314,15 +314,24 @@ function buildRowsForUnitModel(
   // 4. Roof Architecture & Solar
   addCategoryOptions(config.roofOptions, 'Roof & Clean Energy');
 
-  // 5. Floor Plans (for expandable models)
-  if (modelId.includes('expandable') || model?.series === 'expandable') {
+  // 5. Floor Plans (for expandable and traditional shipping container models)
+  if (
+    modelId.includes('expandable') ||
+    model?.series === 'expandable' ||
+    modelId.includes('shipping-container') ||
+    model?.series === 'shipping-container'
+  ) {
     const planSource =
       Array.isArray(config.floorPlanOptions) && config.floorPlanOptions.length > 0
         ? config.floorPlanOptions
         : FLOOR_PLAN_OPTIONS;
+    const isContainer = modelId.includes('shipping-container') || model?.series === 'shipping-container';
     const relevantPlans = planSource.filter((p: any) => {
+      if (isContainer) {
+        return Array.isArray(p.availableModels) && p.availableModels.includes(modelId);
+      }
       if (modelId === 'expandable-10ft') return p.id === '10ft-1bed';
-      if (p.id === '10ft-1bed') return false;
+      if (p.id === '10ft-1bed' || String(p.id || '').startsWith('container-')) return false;
       if (Array.isArray(p.availableModels)) {
         return p.availableModels.includes(modelId);
       }
@@ -500,6 +509,8 @@ export function getModelSheetName(model: any, usedNames: Set<string>): string {
   else if (mId === 'space-capsule-d9') candidate = 'D9 Space Capsule';
   else if (mId === 'folding-z-type-20ft') candidate = '20FT Folding Container';
   else if (mId === 'fast-assembly-container-20ft') candidate = '20FT Fast Assembly';
+  else if (mId === 'shipping-container-20ft') candidate = '20FT Shipping Container';
+  else if (mId === 'shipping-container-40ft') candidate = '40FT Shipping Container';
   else {
     candidate = String(model.name || model.id || 'Custom Model')
       .replace(/[\\/?*\[\]:]/g, '')
@@ -829,6 +840,8 @@ export function inferUnitModelIdFromSheetName(
 
   if (lower.includes('folding') || lower.includes('z-type')) return 'folding-z-type-20ft';
   if (lower.includes('fast assembly') || lower.includes('fast-assembly')) return 'fast-assembly-container-20ft';
+  if (lower.includes('20ft') && lower.includes('shipping')) return 'shipping-container-20ft';
+  if (lower.includes('40ft') && lower.includes('shipping')) return 'shipping-container-40ft';
 
   // 2. Dynamic model search across allModels
   const models = allModels?.length ? allModels : BASE_MODELS;

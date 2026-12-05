@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CustomizationState, LightingMode, ViewPerspective } from '../../types';
 import { BASE_MODELS } from '../../data/models';
-import { FLOORING_OPTIONS } from '../../data/options';
+import { FLOORING_OPTIONS, VENETIAN_BLIND_COLORS } from '../../data/options';
 import { createMaterialLibrary, MaterialLibrary } from './materials';
 import { buildHomeModel, BuiltHomeModel } from './modelBuilder';
 import {
@@ -296,7 +296,7 @@ interface ThreeViewerProps {
   roofRemoved?: boolean;
   onRoofRemovedToggle?: () => void;
   cutawayMode: boolean;
-  onCutawayModeToggle: () => void;
+  onCutawayModeToggle: (explicit?: boolean) => void;
   currentPerspective: ViewPerspective;
   onPerspectiveChange: (p: ViewPerspective) => void;
   config?: any;
@@ -406,6 +406,9 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     if (viewerFlooringSubFilter === 'all') return true;
     return f.category === viewerFlooringSubFilter;
   });
+  const activeVenetianColorOpt =
+    VENETIAN_BLIND_COLORS.find((v) => v.id === (state.venetianBlindColor || 'natural-oak')) ||
+    VENETIAN_BLIND_COLORS[0];
 
   // References to Three.js objects
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -520,6 +523,18 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     }
     const maxDim = Math.max(length, depth);
     const dist = Math.max(9.5, maxDim * 1.35);
+
+    // Ensure exterior camera presets always show intact front walls, doors, and windows
+    const exteriorViews: ViewPerspective[] = [
+      'exterior-iso',
+      'front-3-4',
+      'rear-3-4',
+      'side-elevation',
+      'front-elevation',
+    ];
+    if (exteriorViews.includes(currentPerspective) && cutawayMode && onCutawayModeToggle) {
+      onCutawayModeToggle(false);
+    }
 
     if (state.modelId === 'studio' && currentPerspective === 'living-lounge') {
       onPerspectiveChange('bedroom-suite');
@@ -1156,6 +1171,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     canvas.addEventListener('pointerdown', handlePointerDown);
     canvas.addEventListener('pointerup', handlePointerUp);
     canvas.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('threeviewer-request-render', requestRender);
 
     const safetyRevealTimer = window.setTimeout(() => {
       if (!firstFrameReadyRef.current) {
@@ -1178,6 +1194,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
       if (reqIdRef.current) cancelAnimationFrame(reqIdRef.current);
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
+      window.removeEventListener('threeviewer-request-render', requestRender);
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointerup', handlePointerUp);
       canvas.removeEventListener('wheel', handleWheel);
@@ -1674,11 +1691,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
               className={`w-8.5 h-8.5 sm:w-9 sm:h-9 landscape:w-7 landscape:h-7 rounded-xl landscape:rounded-lg shrink-0 flex items-center justify-center transition-all cursor-pointer relative ${
                 activeVerticalMenu === 'addons'
                   ? 'bg-orange-600 text-white shadow-xs'
-                  : (Boolean(state.hasLuxuryBedSuite) || Boolean(state.hasLivingSofa) || Boolean(state.hasExteriorPergolaDeck))
+                  : (Boolean(state.hasLuxuryBedSuite) || Boolean(state.hasLivingSofa) || Boolean(state.hasRelaxationChair) || Boolean(state.hasCurtains) || Boolean(state.hasPatioDeck) || Boolean(state.hasExteriorPergolaDeck))
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
               }`}
-              title="Add-ons & Furniture (Bed, Sofa, Pergola)"
+              title="Add-ons & Furniture (Bed, Sofa, Chair, Curtains, Patio, Pergola)"
             >
               <Sparkles className="w-4 h-4 landscape:w-3.5 landscape:h-3.5" />
             </button>
@@ -1801,6 +1818,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => {
+                          if (cutawayMode && onCutawayModeToggle) onCutawayModeToggle(false);
                           onPerspectiveChange('exterior-iso');
                         }}
                         className={`py-2 px-1.5 rounded-xl text-xs font-bold text-center transition-all cursor-pointer ${
@@ -1955,7 +1973,95 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                         </span>
                       </button>
 
-                      {/* Pergola Deck */}
+                      {/* Relaxation Chair */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasRelaxationChair: !prev.hasRelaxationChair,
+                            }));
+                          }
+                        }}
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                          state.hasRelaxationChair
+                            ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-black'
+                            : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span>🪑</span>
+                          <span>Relaxation Chair</span>
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
+                          state.hasRelaxationChair ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
+                        }`}>
+                          {state.hasRelaxationChair ? '✓ Added' : '+ Add'}
+                        </span>
+                      </button>
+
+                      {/* Curtains & Venetian Blinds */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasCurtains: !prev.hasCurtains,
+                            }));
+                          }
+                        }}
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                          state.hasCurtains
+                            ? 'bg-teal-50 border border-teal-300 text-teal-950 font-black'
+                            : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <span>🪟</span>
+                          <span className="truncate">
+                            {state.hasCurtains && state.curtainStyle === 'venetian-blind'
+                              ? `${activeVenetianColorOpt.name} Venetian Blind`
+                              : 'Window Curtains'}
+                          </span>
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold shrink-0 ${
+                          state.hasCurtains ? 'bg-teal-600 text-white' : 'bg-gray-200 text-gray-600'
+                        }`}>
+                          {state.hasCurtains ? '✓ Added' : '+ Add'}
+                        </span>
+                      </button>
+
+                      {/* Patio Deck */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasPatioDeck: !prev.hasPatioDeck,
+                            }));
+                          }
+                        }}
+                        className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                          state.hasPatioDeck
+                            ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-black'
+                            : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span>🪵</span>
+                          <span>Patio Deck</span>
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
+                          state.hasPatioDeck ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
+                        }`}>
+                          {state.hasPatioDeck ? '✓ Installed' : '+ Add'}
+                        </span>
+                      </button>
+
+                      {/* Aluminum Pergola */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1974,7 +2080,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                       >
                         <span className="flex items-center gap-1.5">
                           <span>🌿</span>
-                          <span>Pergola Deck</span>
+                          <span>Aluminum Pergola</span>
                         </span>
                         <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
                           state.hasExteriorPergolaDeck ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
@@ -2280,7 +2386,95 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                       </span>
                     </button>
 
-                    {/* Pergola Deck */}
+                    {/* Relaxation Chair */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onStateChange) {
+                          onStateChange((prev) => ({
+                            ...prev,
+                            hasRelaxationChair: !prev.hasRelaxationChair,
+                          }));
+                        }
+                      }}
+                      className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                        state.hasRelaxationChair
+                          ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-black'
+                          : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>🪑</span>
+                        <span>Relaxation Chair</span>
+                      </div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        state.hasRelaxationChair ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
+                      }`}>
+                        {state.hasRelaxationChair ? '✓ Added' : '+ Add'}
+                      </span>
+                    </button>
+
+                    {/* Window Curtains & Venetian Blinds */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onStateChange) {
+                          onStateChange((prev) => ({
+                            ...prev,
+                            hasCurtains: !prev.hasCurtains,
+                          }));
+                        }
+                      }}
+                      className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                        state.hasCurtains
+                          ? 'bg-teal-50 border border-teal-300 text-teal-950 font-black'
+                          : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>🪟</span>
+                        <span>
+                          {state.hasCurtains && state.curtainStyle === 'venetian-blind'
+                            ? `${activeVenetianColorOpt.name} Venetian Blinds`
+                            : 'Curtains & Blinds'}
+                        </span>
+                      </div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        state.hasCurtains ? 'bg-teal-600 text-white' : 'bg-gray-200 text-gray-600'
+                      }`}>
+                        {state.hasCurtains ? '✓ Added' : '+ Add'}
+                      </span>
+                    </button>
+
+                    {/* Patio Deck */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onStateChange) {
+                          onStateChange((prev) => ({
+                            ...prev,
+                            hasPatioDeck: !prev.hasPatioDeck,
+                          }));
+                        }
+                      }}
+                      className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer ${
+                        state.hasPatioDeck
+                          ? 'bg-emerald-50 border border-emerald-300 text-emerald-950 font-black'
+                          : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border border-gray-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span>🪵</span>
+                        <span>Outdoor Patio Deck</span>
+                      </div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        state.hasPatioDeck ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
+                      }`}>
+                        {state.hasPatioDeck ? '✓ Installed' : '+ Add'}
+                      </span>
+                    </button>
+
+                    {/* Aluminum Pergola */}
                     <button
                       type="button"
                       onClick={() => {
@@ -2299,7 +2493,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                     >
                       <div className="flex items-center gap-2">
                         <span>🌿</span>
-                        <span>Pergola Patio Deck</span>
+                        <span>Aluminum Louvered Pergola</span>
                       </div>
                       <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                         state.hasExteriorPergolaDeck ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
@@ -3032,6 +3226,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                     }`}>
                       {cutawayMode ? 'Cutaway Open' : 'Front Wall Intact'}
                     </span>
+                    {state.hasPatioDeck && (
+                      <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-emerald-100 text-emerald-800">
+                        Patio
+                      </span>
+                    )}
                     {state.hasExteriorPergolaDeck && (
                       <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-emerald-100 text-emerald-800">
                         Pergola
@@ -3045,6 +3244,18 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                     {state.hasLivingSofa && (
                       <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-amber-100 text-amber-800">
                         Sofa
+                      </span>
+                    )}
+                    {state.hasRelaxationChair && (
+                      <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-rose-100 text-rose-800">
+                        Chair
+                      </span>
+                    )}
+                    {state.hasCurtains && (
+                      <span className="px-1.5 py-0.2 rounded font-mono font-bold bg-teal-100 text-teal-800">
+                        {state.curtainStyle === 'venetian-blind'
+                          ? `${activeVenetianColorOpt.name} Venetian Blind`
+                          : 'Curtains'}
                       </span>
                     )}
                   </div>
@@ -3345,7 +3556,95 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                         <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">Living Sofa</span>
                       </button>
 
-                      {/* Louvered Pergola Deck */}
+                      {/* Relaxation Chair */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasRelaxationChair: !prev.hasRelaxationChair,
+                            }));
+                          }
+                        }}
+                        className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                          state.hasRelaxationChair
+                            ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-400/30'
+                            : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm">🪑</span>
+                          <span className={`text-[8px] font-mono font-bold px-1 py-0.2 rounded ${
+                            state.hasRelaxationChair ? 'bg-rose-600 text-white' : 'bg-gray-200 text-gray-600'
+                          }`}>
+                            {state.hasRelaxationChair ? '✓ ON' : '+ ADD'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">Lounge Chair</span>
+                      </button>
+
+                      {/* Curtains / Venetian Blinds */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasCurtains: !prev.hasCurtains,
+                            }));
+                          }
+                        }}
+                        className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                          state.hasCurtains
+                            ? 'bg-teal-50/80 border-teal-300 ring-1 ring-teal-400/30'
+                            : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm">🪟</span>
+                          <span className={`text-[8px] font-mono font-bold px-1 py-0.2 rounded ${
+                            state.hasCurtains ? 'bg-teal-600 text-white' : 'bg-gray-200 text-gray-600'
+                          }`}>
+                            {state.hasCurtains ? '✓ ON' : '+ ADD'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">
+                          {state.curtainStyle === 'venetian-blind'
+                            ? `${activeVenetianColorOpt.name} Venetian`
+                            : 'Curtains'}
+                        </span>
+                      </button>
+
+                      {/* Composite Patio Deck */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onStateChange) {
+                            onStateChange((prev) => ({
+                              ...prev,
+                              hasPatioDeck: !prev.hasPatioDeck,
+                            }));
+                          }
+                        }}
+                        className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                          state.hasPatioDeck
+                            ? 'bg-emerald-50/80 border-emerald-300 ring-1 ring-emerald-400/30'
+                            : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm">🪵</span>
+                          <span className={`text-[8px] font-mono font-bold px-1 py-0.2 rounded ${
+                            state.hasPatioDeck ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-600'
+                          }`}>
+                            {state.hasPatioDeck ? '✓ ON' : '+ ADD'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">Patio Deck</span>
+                      </button>
+
+                      {/* Louvered Aluminum Pergola */}
                       <button
                         type="button"
                         onClick={() => {
@@ -3370,7 +3669,7 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
                             {state.hasExteriorPergolaDeck ? '✓ ON' : '+ ADD'}
                           </span>
                         </div>
-                        <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">Pergola Deck</span>
+                        <span className="text-[10px] font-bold text-gray-900 block truncate mt-1">Pergola</span>
                       </button>
                     </div>
                   </div>
@@ -3490,8 +3789,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
         </div>
       </div>
 
-      {/* Bottom Dock: Seamless Expandable House Room Tour & Walkthrough Bar */}
-      {expandableMeta.isExpandable && (
+      {/* Bottom Dock: Seamless Expandable & Container House Room Tour & Walkthrough Bar */}
+      {(expandableMeta.isExpandable || expandableMeta.waypoints.length > 0) && (
         <div className="relative z-20 px-2 sm:px-4 pb-2 sm:pb-3 landscape:pb-1.5 flex flex-col items-center gap-1.5 pointer-events-none">
           {state.isFoldedTransportMode ? (
             <div className="pointer-events-auto flex items-center gap-2 bg-zinc-950/95 text-white px-3 py-1.5 rounded-xl border border-zinc-800 shadow-lg text-xs">

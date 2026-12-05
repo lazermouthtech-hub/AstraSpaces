@@ -12,6 +12,7 @@ import {
   WALL_CLADDING_OPTIONS,
   INTERIOR_DOOR_OPTIONS,
   BATHROOM_DOOR_OPTIONS,
+  getContainerWindowsExtraCost,
 } from '../data/options';
 import {
   CustomizationState,
@@ -64,12 +65,17 @@ const INITIAL_STATE: CustomizationState = {
   hasLuxuryBathPod: true,      // Added on starting for 20, 30, 40 footer (user can remove if desired)
   hasLuxuryBedSuite: false,    // User adds bed suite by themselves if desired
   hasLivingSofa: false,        // User adds living sofa by themselves if desired
+  hasRelaxationChair: false,   // User adds rounded relaxation chair at will
+  hasCurtains: false,          // User adds curtains / Venetian blinds at will
+  curtainStyle: 'sheer-linen-curtain',
+  venetianBlindColor: 'natural-oak',
   hasHvacMiniSplit: false,
   hasAirConditionerUnit: false,
   hasSolarBattery3kw: false,
   hasSolarBattery6kw: false,
   hasSolarBattery10kw: false,
   hasExteriorPergolaDeck: false,
+  hasPatioDeck: false,
   hasBioDigester: false,
   hasSmartDoorLock: false,     // Added by user if desired
   hasElectricBlinds: false,
@@ -108,6 +114,7 @@ const BEDROOM_PARAM_MAP: Record<
     kitchen: string | null;
     hvac: string | null;
     deck: string | null;
+    patio: string | null;
   }>({
     model: null,
     bedrooms: null,
@@ -116,6 +123,7 @@ const BEDROOM_PARAM_MAP: Record<
     kitchen: null,
     hvac: null,
     deck: null,
+    patio: null,
   });
 
   const [state, setState] = useState<CustomizationState>(() => {
@@ -127,6 +135,7 @@ const BEDROOM_PARAM_MAP: Record<
     const urlKitchen = params.get('kitchen');
     const urlHvac = params.get('hvac');
     const urlDeck = params.get('deck');
+    const urlPatio = params.get('patio');
 
     prevUrlParamsRef.current = {
       model: urlModel,
@@ -136,6 +145,7 @@ const BEDROOM_PARAM_MAP: Record<
       kitchen: urlKitchen,
       hvac: urlHvac,
       deck: urlDeck,
+      patio: urlPatio,
     };
 
     const allKnown = [...(config.models || []), ...BASE_MODELS];
@@ -144,19 +154,32 @@ const BEDROOM_PARAM_MAP: Record<
       ? (urlModel as HomeModelId)
       : defaultModel;
 
+    const isInitialContainer = initialModel.includes('shipping-container');
     const allKnownWalls = [...(config.wallOptions || []), ...WALL_CLADDING_OPTIONS];
     const initialWall = (urlWall && allKnownWalls.some((w: any) => w.id === urlWall))
       ? (urlWall as WallCladdingId)
+      : isInitialContainer
+      ? 'brand-10apples-lime'
       : INITIAL_STATE.wallCladding;
 
     const parsedBath = parseBoolParam(urlBath);
     const parsedKitchen = parseBoolParam(urlKitchen);
     const parsedHvac = parseBoolParam(urlHvac);
     const parsedDeck = parseBoolParam(urlDeck);
+    const parsedPatio = parseBoolParam(urlPatio);
 
     const bedroomPreset =
-      urlBedrooms && urlBedrooms in BEDROOM_PARAM_MAP && initialModel !== 'expandable-10ft'
+      urlBedrooms && urlBedrooms in BEDROOM_PARAM_MAP && initialModel !== 'expandable-10ft' && !isInitialContainer
         ? BEDROOM_PARAM_MAP[urlBedrooms as '1' | '2' | '3' | '4']
+        : null;
+
+    const containerPreset =
+      isInitialContainer && urlBedrooms === '1'
+        ? { floorPlan: 'container-1bed-studio' as const, bedroomLayout: '1-bedroom' as const }
+        : isInitialContainer && urlBedrooms === '2'
+        ? initialModel === 'shipping-container-40ft'
+          ? { floorPlan: 'container-2bed-split' as const, bedroomLayout: '2-bedroom' as const }
+          : { floorPlan: 'container-1bed-studio' as const, bedroomLayout: '1-bedroom' as const }
         : null;
 
     return {
@@ -166,23 +189,34 @@ const BEDROOM_PARAM_MAP: Record<
       floorPlan:
         initialModel === 'expandable-10ft'
           ? '10ft-1bed'
+          : isInitialContainer
+          ? (containerPreset?.floorPlan || 'container-base-shell')
           : bedroomPreset
           ? bedroomPreset.floorPlan
           : INITIAL_STATE.floorPlan,
       bedroomLayout:
         initialModel === 'expandable-10ft'
           ? '1-bedroom'
+          : isInitialContainer
+          ? (containerPreset?.bedroomLayout || 'base-shell')
           : bedroomPreset
           ? bedroomPreset.bedroomLayout
           : INITIAL_STATE.bedroomLayout,
-      ...(parsedBath !== undefined ? { hasLuxuryBathPod: parsedBath } : {}),
+      ...(parsedBath !== undefined
+        ? { hasLuxuryBathPod: parsedBath }
+        : isInitialContainer && !containerPreset
+        ? { hasLuxuryBathPod: true }
+        : {}),
       ...(parsedKitchen !== undefined
         ? { hasKitchenetteModule: parsedKitchen }
+        : isInitialContainer && !containerPreset
+        ? { hasKitchenetteModule: true }
         : bedroomPreset?.floorPlan === '4-bed-quad-suite' && initialModel !== 'expandable-40ft'
         ? { hasKitchenetteModule: false }
         : {}),
       ...(parsedHvac !== undefined ? { hasHvacMiniSplit: parsedHvac } : {}),
       ...(parsedDeck !== undefined ? { hasExteriorPergolaDeck: parsedDeck } : {}),
+      ...(parsedPatio !== undefined ? { hasPatioDeck: parsedPatio } : {}),
     };
   });
 
@@ -205,6 +239,7 @@ const BEDROOM_PARAM_MAP: Record<
     const kitchenParam = searchParams.get('kitchen');
     const hvacParam = searchParams.get('hvac');
     const deckParam = searchParams.get('deck');
+    const patioParam = searchParams.get('patio');
 
     const prev = prevUrlParamsRef.current;
     const patch: Partial<CustomizationState> = {};
@@ -221,6 +256,18 @@ const BEDROOM_PARAM_MAP: Record<
       if (modelParam === 'expandable-10ft') {
         patch.floorPlan = '10ft-1bed';
         patch.bedroomLayout = '1-bedroom';
+      } else if (modelParam.includes('shipping-container')) {
+        patch.floorPlan = 'container-base-shell';
+        patch.bedroomLayout = 'base-shell';
+        if (!wallParam) patch.wallCladding = 'brand-10apples-lime';
+        if (bathParam === null) patch.hasLuxuryBathPod = true;
+        if (kitchenParam === null) patch.hasKitchenetteModule = true;
+        patch.hasLuxuryBedSuite = false;
+        patch.hasLivingSofa = false;
+        patch.hasRelaxationChair = false;
+        patch.hasCurtains = false;
+        patch.hasWardrobe = false;
+        patch.hasTvConsole = false;
       }
     }
     if (
@@ -229,12 +276,30 @@ const BEDROOM_PARAM_MAP: Record<
       bedroomsParam in BEDROOM_PARAM_MAP &&
       effectiveModelId !== 'expandable-10ft'
     ) {
-      const preset = BEDROOM_PARAM_MAP[bedroomsParam as '1' | '2' | '3' | '4'];
-      patch.floorPlan = preset.floorPlan;
-      patch.bedroomLayout = preset.bedroomLayout;
-      if (kitchenParam === null) {
-        patch.hasKitchenetteModule =
-          preset.floorPlan === '4-bed-quad-suite' ? effectiveModelId === 'expandable-40ft' : true;
+      if (effectiveModelId.includes('shipping-container')) {
+        if (bedroomsParam === '1') {
+          patch.floorPlan = 'container-1bed-studio';
+          patch.bedroomLayout = '1-bedroom';
+          if (bathParam === null) patch.hasLuxuryBathPod = true;
+          if (kitchenParam === null) patch.hasKitchenetteModule = true;
+        } else if (bedroomsParam === '2') {
+          patch.floorPlan =
+            effectiveModelId === 'shipping-container-40ft'
+              ? 'container-2bed-split'
+              : 'container-1bed-studio';
+          patch.bedroomLayout =
+            effectiveModelId === 'shipping-container-40ft' ? '2-bedroom' : '1-bedroom';
+          if (bathParam === null) patch.hasLuxuryBathPod = true;
+          if (kitchenParam === null) patch.hasKitchenetteModule = true;
+        }
+      } else {
+        const preset = BEDROOM_PARAM_MAP[bedroomsParam as '1' | '2' | '3' | '4'];
+        patch.floorPlan = preset.floorPlan;
+        patch.bedroomLayout = preset.bedroomLayout;
+        if (kitchenParam === null) {
+          patch.hasKitchenetteModule =
+            preset.floorPlan === '4-bed-quad-suite' ? effectiveModelId === 'expandable-40ft' : true;
+        }
       }
     }
     if (wallParam && wallParam !== prev.wall && allKnownWalls.some((w: any) => w.id === wallParam)) {
@@ -256,6 +321,10 @@ const BEDROOM_PARAM_MAP: Record<
       const val = parseBoolParam(deckParam);
       if (val !== undefined) patch.hasExteriorPergolaDeck = val;
     }
+    if (patioParam !== prev.patio) {
+      const val = parseBoolParam(patioParam);
+      if (val !== undefined) patch.hasPatioDeck = val;
+    }
 
     prevUrlParamsRef.current = {
       model: modelParam,
@@ -265,6 +334,7 @@ const BEDROOM_PARAM_MAP: Record<
       kitchen: kitchenParam,
       hvac: hvacParam,
       deck: deckParam,
+      patio: patioParam,
     };
 
     if (Object.keys(patch).length > 0) {
@@ -515,17 +585,19 @@ const BEDROOM_PARAM_MAP: Record<
       (addon: any) => state[addon.id] && addon.isAvailable !== false && addon.isActive !== false
     );
 
-    const isExpandableHouse =
+    const isFloorPlanEligible =
       state.modelId === 'expandable-20ft' ||
       state.modelId === 'expandable-30ft' ||
       state.modelId === 'expandable-40ft' ||
       state.modelId.includes('expandable') ||
-      currentModel?.series === 'expandable';
+      state.modelId.includes('shipping-container') ||
+      currentModel?.series === 'expandable' ||
+      currentModel?.series === 'shipping-container';
     const floorPlanList =
       config.floorPlanOptions && config.floorPlanOptions.length > 0
         ? config.floorPlanOptions
         : FLOOR_PLAN_OPTIONS;
-    const floorPlanOpt = isExpandableHouse && state.floorPlan
+    const floorPlanOpt = isFloorPlanEligible && state.floorPlan
       ? floorPlanList.find((f: any) => f.id === state.floorPlan)
       : null;
     const floorPlanPrice = floorPlanOpt ? getItemPriceForModel(floorPlanOpt, state.modelId, config.models) : 0;
@@ -538,6 +610,7 @@ const BEDROOM_PARAM_MAP: Record<
       (windowOpt && windowOpt.id !== glassOpt?.id
         ? getItemPriceForModel(windowOpt, state.modelId, config.models)
         : 0) +
+      getContainerWindowsExtraCost(state) +
       getItemPriceForModel(intDoorOpt, state.modelId, config.models) +
       getItemPriceForModel(bathDoorOpt, state.modelId, config.models) +
       getItemPriceForModel(lightOpt, state.modelId, config.models) +
@@ -554,30 +627,87 @@ const BEDROOM_PARAM_MAP: Record<
 
   const handleSelectModel = useCallback((id: HomeModelId) => {
     setState((prev) => {
+      const targetIsContainer = id.includes('shipping-container');
+      const prevIsContainer = prev.modelId.includes('shipping-container');
+
+      if (targetIsContainer) {
+        if (prevIsContainer) {
+          const clamp20ftPlan =
+            id === 'shipping-container-20ft' && prev.floorPlan === 'container-2bed-split';
+          return {
+            ...prev,
+            modelId: id,
+            ...(clamp20ftPlan
+              ? { floorPlan: 'container-1bed-studio', bedroomLayout: '1-bedroom' as const }
+              : {}),
+          };
+        }
+        return {
+          ...prev,
+          modelId: id,
+          floorPlan: 'container-base-shell',
+          bedroomLayout: 'base-shell',
+          wallCladding:
+            prev.wallCladding === 'fluoro-white' || prev.wallCladding === 'angel-white'
+              ? 'brand-10apples-lime'
+              : prev.wallCladding,
+          hasLuxuryBathPod: true,
+          hasKitchenetteModule: true,
+          hasLuxuryBedSuite: false,
+          hasLivingSofa: false,
+          hasRelaxationChair: false,
+          hasCurtains: false,
+          hasWardrobe: false,
+          hasTvConsole: false,
+        };
+      }
+
       if (id === 'expandable-10ft') {
         return {
           ...prev,
           modelId: id,
           floorPlan: '10ft-1bed',
           bedroomLayout: '1-bedroom',
+          wallCladding:
+            prevIsContainer &&
+            (prev.wallCladding === 'corten-oxide' || prev.wallCladding === 'brand-10apples-lime')
+              ? 'fluoro-white'
+              : prev.wallCladding,
+          ...(prevIsContainer && prev.floorPlan === 'container-base-shell'
+            ? { hasLuxuryBathPod: true, hasKitchenetteModule: true }
+            : {}),
         };
       }
-      if (prev.floorPlan === '10ft-1bed') {
+
+      if (prev.floorPlan === '10ft-1bed' || prevIsContainer || String(prev.floorPlan).startsWith('container-')) {
         return {
           ...prev,
           modelId: id,
           floorPlan: '2-bed-1-bath',
           bedroomLayout: '2-bedroom',
+          wallCladding:
+            prevIsContainer &&
+            (prev.wallCladding === 'corten-oxide' || prev.wallCladding === 'brand-10apples-lime')
+              ? 'fluoro-white'
+              : prev.wallCladding,
+          ...(prevIsContainer && prev.floorPlan === 'container-base-shell'
+            ? { hasLuxuryBathPod: true, hasKitchenetteModule: true }
+            : {}),
         };
       }
       return { ...prev, modelId: id };
     });
+    if (activeCategory !== 'Floor plan' && activeCategory !== 'Floor Plan') {
+      setCutawayMode(false);
+      setRoofRemoved(false);
+      setRoofLiftPercent(0);
+    }
     setSearchParams((prevParams) => {
       const next = new URLSearchParams(prevParams);
       next.set('model', id);
       return next;
     }, { replace: true });
-  }, [setSearchParams]);
+  }, [setSearchParams, activeCategory]);
 
   const handleCustomizationChange = useCallback((
     updater: ((prev: CustomizationState) => CustomizationState) | Partial<CustomizationState>
@@ -625,6 +755,12 @@ const BEDROOM_PARAM_MAP: Record<
     } else if (categoryId === 'Glazing & Windows' || categoryId === 'Doors & Windows') {
       setCurrentPerspective('front-elevation');
       setCutawayMode(false);
+      setRoofRemoved(false);
+      setRoofLiftPercent(0);
+    } else {
+      setCutawayMode(false);
+      setRoofRemoved(false);
+      setRoofLiftPercent(0);
     }
   }, []);
 
@@ -649,7 +785,11 @@ const BEDROOM_PARAM_MAP: Record<
   };
 
   const handleToggleRoofRemoved = useCallback(() => setRoofRemoved((prev) => !prev), []);
-  const handleToggleCutaway = useCallback(() => setCutawayMode((prev) => !prev), []);
+  const handleToggleCutaway = useCallback(
+    (explicit?: boolean) =>
+      setCutawayMode((prev) => (typeof explicit === 'boolean' ? explicit : !prev)),
+    []
+  );
   const handleToggleAdvancedMode = useCallback(() => setIsAdvancedMode((prev) => !prev), []);
   const handleSelectCategoryFromViewerStable = useCallback((categoryId: string) => {
     setActiveCategory(categoryId);

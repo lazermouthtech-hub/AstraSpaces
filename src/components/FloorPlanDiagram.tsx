@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { FloorPlanId } from '../types';
+import { ContainerWindowSize, ContainerWindowsConfig, FloorPlanId } from '../types';
+import { CONTAINER_WINDOW_SIZE_OPTIONS, resolveContainerWindowsConfig } from '../data/options';
 
 export interface FloorPlanDiagramProps {
   planId?: FloorPlanId | string;
@@ -9,6 +10,9 @@ export interface FloorPlanDiagramProps {
   hasHvacMiniSplit?: boolean;
   hasKitchenette?: boolean;
   hasBathPod?: boolean;
+  hasLivingSofa?: boolean;
+  hasRelaxationChair?: boolean;
+  containerWindows?: ContainerWindowsConfig;
   className?: string;
   showLabels?: boolean;
   modelName?: string;
@@ -27,6 +31,9 @@ export function FloorPlanDiagram({
   hasHvacMiniSplit = false,
   hasKitchenette = true,
   hasBathPod = true,
+  hasLivingSofa = false,
+  hasRelaxationChair = false,
+  containerWindows,
   className = 'w-full h-44',
   showLabels = false,
   modelName,
@@ -69,7 +76,15 @@ export function FloorPlanDiagram({
     mId.includes('fast-assembly') ||
     mName.includes('folding');
 
-  const isExpandable = !isAppleCabin && !isSpaceCapsule && !isFolding;
+  const isShippingContainer =
+    mId.includes('shipping-container') ||
+    mName.includes('shipping container') ||
+    String(planId || '').startsWith('container-');
+
+  const isExpandable = !isAppleCabin && !isSpaceCapsule && !isFolding && !isShippingContainer;
+
+  const isContainer40ft =
+    isShippingContainer && (Boolean(propIs40ft) || mId.includes('40ft') || mName.includes('40ft'));
 
   const is40ft =
     isExpandable &&
@@ -82,12 +97,17 @@ export function FloorPlanDiagram({
   const is20ft = isExpandable && !is30ft && !is40ft && !is10ft;
 
   // Normalized active planId
-  const activePlanId: FloorPlanId = (planId || '2-bed-1-bath') as FloorPlanId;
+  const activePlanId: FloorPlanId = (planId ||
+    (isShippingContainer ? 'container-base-shell' : '2-bed-1-bath')) as FloorPlanId;
 
   // Dimension string
   const dimStr =
     dimensions ||
-    (is40ft
+    (isShippingContainer
+      ? isContainer40ft
+        ? '12,192mm × 2,438mm (40.0′ × 8.0′)'
+        : '6,058mm × 2,438mm (20.0′ × 8.0′)'
+      : is40ft
       ? '11,800mm × 6,400mm (38.7′ × 21.0′)'
       : is30ft
       ? '9,000mm × 6,400mm (29.5′ × 21.0′)'
@@ -544,6 +564,469 @@ export function FloorPlanDiagram({
 
           {/* King Capsule Bed inside Skylight Zone */}
           {renderBed(135, 52, 60, 44, 'SKY SUITE')}
+        </svg>
+      </div>
+    );
+  }
+
+  /* =========================================================================
+     2B. TRADITIONAL ISO HIGH-CUBE SHIPPING CONTAINER (20FT & 40FT)
+     ========================================================================= */
+  if (isShippingContainer) {
+    const shellX = isContainer40ft ? 16 : 50;
+    const shellW = isContainer40ft ? 248 : 180;
+    const shellY = 34;
+    const shellH = 74;
+    const effectivePlanId: FloorPlanId =
+      !isContainer40ft && activePlanId === 'container-2bed-split'
+        ? 'container-1bed-studio'
+        : activePlanId;
+    const isBaseShell = effectivePlanId === 'container-base-shell';
+    const isTwoBedContainer = effectivePlanId === 'container-2bed-split';
+    const isOneBedLounge = effectivePlanId === 'container-1bed-lounge';
+    const showBath = hasBathPod;
+    const showKitchen = hasKitchenette;
+
+    const renderContBedEast = (x: number, y: number, l: number, w: number, label: string) => (
+      <g>
+        <rect x={x} y={y} width={l} height={w} rx="1.8" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.9" />
+        <rect x={x} y={y} width="3.5" height={w} rx="0.8" fill={bedWood} />
+        <rect x={x + 4.5} y={y + 2.5} width="7" height={(w - 7) / 2} rx="1.2" fill={bedLinen} stroke="#cbd5e1" strokeWidth="0.6" />
+        <rect x={x + 4.5} y={y + 4.5 + (w - 7) / 2} width="7" height={(w - 7) / 2} rx="1.2" fill={bedLinen} stroke="#cbd5e1" strokeWidth="0.6" />
+        <rect x={x + 14} y={y + 1.5} width={l - 15.5} height={w - 3} rx="1.2" fill={duvetFill} opacity="0.85" />
+        {showLabels && label && (
+          <text x={x + 14 + (l - 15.5) / 2} y={y + w / 2 + 1.4} textAnchor="middle" fontSize="3.8" fontWeight="bold" fill="#ffffff">
+            {label}
+          </text>
+        )}
+      </g>
+    );
+
+    const renderContBedWest = (x: number, y: number, l: number, w: number, label: string) => (
+      <g>
+        <rect x={x} y={y} width={l} height={w} rx="1.8" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.9" />
+        <rect x={x + l - 3.5} y={y} width="3.5" height={w} rx="0.8" fill={bedWood} />
+        <rect x={x + l - 11.5} y={y + 2.5} width="7" height={(w - 7) / 2} rx="1.2" fill={bedLinen} stroke="#cbd5e1" strokeWidth="0.6" />
+        <rect x={x + l - 11.5} y={y + 4.5 + (w - 7) / 2} width="7" height={(w - 7) / 2} rx="1.2" fill={bedLinen} stroke="#cbd5e1" strokeWidth="0.6" />
+        <rect x={x + 1.5} y={y + 1.5} width={l - 15.5} height={w - 3} rx="1.2" fill={duvetFill} opacity="0.85" />
+        {showLabels && label && (
+          <text x={x + 1.5 + (l - 15.5) / 2} y={y + w / 2 + 1.4} textAnchor="middle" fontSize="3.8" fontWeight="bold" fill="#ffffff">
+            {label}
+          </text>
+        )}
+      </g>
+    );
+
+    const renderContBathPod = (bx: number, by: number, bw: number, bh: number) => {
+      const showerW = Math.round(bw * 0.385);
+      const showerH = Math.round(bh * 0.60);
+      const vanityW = Math.round(bw * 0.27);
+      const doorStart = bx + Math.round(bw * 0.40);
+      const doorW = 16;
+      const wcCx = bx + bw - 8.5;
+      return (
+        <g>
+          <rect x={bx} y={by} width={bw} height={bh} fill={bathFloor} />
+          {/* Right wall & segmented front wall with door gap */}
+          <line x1={bx + bw} y1={by} x2={bx + bw} y2={by + bh} stroke={interiorWallStroke} strokeWidth="2" />
+          <line x1={bx} y1={by + bh} x2={doorStart} y2={by + bh} stroke={interiorWallStroke} strokeWidth="2" />
+          <line x1={doorStart + doorW} y1={by + bh} x2={bx + bw} y2={by + bh} stroke={interiorWallStroke} strokeWidth="2" />
+          {/* Bath Door */}
+          {renderDoor(doorStart, by + bh, doorStart + doorW, by + bh, doorStart, by + bh - doorW, 0, '')}
+          {/* Left-Rear Walk-In Shower with Linear Drain & Frameless Glass Screen */}
+          <rect x={bx + 1.5} y={by + 1.5} width={showerW} height={showerH} rx="1.2" fill="#e0f2fe" stroke="#0284c7" strokeWidth="0.7" />
+          <rect x={bx + 3} y={by + 2.4} width={showerW - 3} height="1.8" rx="0.6" fill="#64748b" />
+          <circle cx={bx + 1.5 + showerW / 2} cy={by + 2 + showerH / 2} r="1.8" fill="none" stroke="#0284c7" strokeWidth="0.7" />
+          <circle cx={bx + 1.5 + showerW / 2} cy={by + 2 + showerH / 2} r="0.8" fill="#0284c7" />
+          <line x1={bx + 2 + showerW} y1={by + 1.5} x2={bx + 2 + showerW} y2={by + 1.5 + showerH} stroke="#38bdf8" strokeWidth="1.2" />
+          {/* Center-Rear Floating Quartz Vanity & Hollow Vessel Basin + Chrome Tap */}
+          <rect x={bx + showerW + 3.5} y={by + 1.5} width={vanityW} height="10.5" rx="0.8" fill="#18181b" stroke="#334155" strokeWidth="0.6" />
+          <rect x={bx + showerW + 4.8} y={by + 3.3} width={vanityW - 2.6} height="6.8" rx="2.4" fill="#ffffff" stroke="#94a3b8" strokeWidth="0.6" />
+          <circle cx={bx + showerW + 3.5 + vanityW / 2} cy={by + 2.7} r="1" fill="#cbd5e1" stroke="#475569" strokeWidth="0.3" />
+          {/* Right-Rear Concealed Cistern & Sculpted Oval Porcelain WC */}
+          <rect x={wcCx - 4.2} y={by + 1.5} width="8.4" height="3.2" rx="0.6" fill="#e2e8f0" stroke="#64748b" strokeWidth="0.5" />
+          <ellipse cx={wcCx} cy={by + 9.2} rx="4.1" ry="5.0" fill="#ffffff" stroke="#64748b" strokeWidth="0.7" />
+          <ellipse cx={wcCx} cy={by + 9.5} rx="2.4" ry="3.2" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="0.4" />
+          {showLabels && (
+            <text x={bx + bw / 2} y={by + bh - 3} textAnchor="middle" fontSize="3.1" fontWeight="bold" fill="#1e293b">
+              TOILET &amp; BATH
+            </text>
+          )}
+        </g>
+      );
+    };
+
+    const renderContLKitchen = (
+      kx: number,
+      ky: number,
+      kw: number,
+      kh: number,
+      retW = 15,
+      retH = 34,
+      returnSide: 'left' | 'right' = 'right'
+    ) => {
+      const isRight = returnSide === 'right';
+      const retX = isRight ? kx + kw - retW : kx;
+      const rearOpenW = kw - retW;
+      const sinkX = isRight ? kx + Math.max(4, rearOpenW * 0.34) : kx + retW + Math.max(3, rearOpenW * 0.25);
+      const sinkW = Math.min(13, Math.max(9, rearOpenW * 0.36));
+      const cookCx = retX + retW / 2;
+      const cookTopY = ky + kh + 3;
+      const cookH = Math.max(12, retH - kh - 5);
+      const lPath = isRight
+        ? `M ${kx} ${ky} H ${kx + kw} V ${ky + retH} H ${retX} V ${ky + kh} H ${kx} Z`
+        : `M ${kx} ${ky} H ${kx + kw} V ${ky + kh} H ${retX + retW} V ${ky + retH} H ${kx} Z`;
+
+      return (
+        <g>
+          {/* Veined Quartz L-Shaped Countertop & Waterfall Edge */}
+          <path d={lPath} fill="#f8fafc" stroke="#334155" strokeWidth="1" strokeLinejoin="round" />
+          {/* Dark cabinet inner reveal edge */}
+          <line
+            x1={kx + (isRight ? 1 : retW + 1)}
+            y1={ky + kh}
+            x2={isRight ? retX : kx + kw - 1}
+            y2={ky + kh}
+            stroke="#0f172a"
+            strokeWidth="1.2"
+          />
+          <line
+            x1={isRight ? retX : retX + retW}
+            y1={ky + kh}
+            x2={isRight ? retX : retX + retW}
+            y2={ky + retH - 1}
+            stroke="#0f172a"
+            strokeWidth="1.2"
+          />
+          {/* Waterfall quartz tip */}
+          <line x1={retX + 0.5} y1={ky + retH} x2={retX + retW - 0.5} y2={ky + retH} stroke="#64748b" strokeWidth="1.5" />
+
+          {/* Undermount Gunmetal Workstation Sink + Prep Board + Brass Faucet */}
+          <rect x={sinkX} y={ky + 3} width={sinkW} height={kh - 5.5} rx="1" fill="#334155" stroke="#94a3b8" strokeWidth="0.6" />
+          <rect x={sinkX + sinkW - 3.6} y={ky + 3.4} width="3.2" height={kh - 6.3} rx="0.5" fill="#b07d4f" />
+          <circle cx={sinkX + sinkW / 2 - 1} cy={ky + 2} r="1.3" fill="#d97706" />
+
+          {/* Ceramic 2-Burner Induction Cooktop on L-Return Wing */}
+          <rect x={retX + 2.5} y={cookTopY} width={retW - 5} height={cookH} rx="1.2" fill="#0f172a" stroke="#64748b" strokeWidth="0.5" />
+          <circle cx={cookCx} cy={cookTopY + cookH * 0.30} r="2.6" fill="#020617" stroke="#f97316" strokeWidth="0.8" />
+          <circle cx={cookCx} cy={cookTopY + cookH * 0.72} r="2.2" fill="#020617" stroke="#f97316" strokeWidth="0.8" />
+
+          {showLabels && (
+            <text
+              x={isRight ? kx + rearOpenW / 2 : kx + retW + rearOpenW / 2}
+              y={ky + kh + 6.5}
+              textAnchor="middle"
+              fontSize="2.9"
+              fontWeight="bold"
+              fill="#334155"
+            >
+              L-KITCHEN
+            </text>
+          )}
+        </g>
+      );
+    };
+
+    const renderContFrontSofa = (sx: number, sy: number, sw: number, sh: number) => (
+      <g>
+        <rect x={sx} y={sy} width={sw} height={sh} rx="2" fill={sofaFill} stroke="#475569" strokeWidth="0.8" />
+        <rect x={sx} y={sy + sh - 3.5} width={sw} height="3.5" rx="0.8" fill="#475569" />
+        <rect x={sx + 2.5} y={sy + 1.5} width={(sw - 7) / 2} height={sh - 5.5} rx="1" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="0.6" />
+        <rect x={sx + 4.5 + (sw - 7) / 2} y={sy + 1.5} width={(sw - 7) / 2} height={sh - 5.5} rx="1" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="0.6" />
+      </g>
+    );
+
+    // 20FT partition X (aligns with 3D -0.58m / 6.06m -> 40% from left) & 40FT partitions
+    const part1BedX = shellX + (isContainer40ft ? Math.round(shellW * 0.275) : Math.round(shellW * 0.40));
+    const west2BedX = shellX + Math.round(shellW * 0.275);
+    const east2BedX = shellX + Math.round(shellW * 0.725);
+    const doorLeftStart = shellX + (isContainer40ft ? Math.round(shellW * 0.41) : Math.round(shellW * 0.43));
+    const doorRightEnd = shellX + (isContainer40ft ? Math.round(shellW * 0.56) : Math.round(shellW * 0.67));
+
+    return (
+      <div className={`relative flex items-center justify-center p-3 bg-gradient-to-b from-[#FAF7F2] to-[#F2EDE4] rounded-2xl border border-amber-200/80 shadow-inner overflow-hidden select-none ${className}`}>
+        <svg viewBox="0 0 280 135" className="w-full h-full max-h-[460px] drop-shadow-sm font-sans" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="container-corrugation" width="6" height="6" patternUnits="userSpaceOnUse">
+              <line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" strokeWidth="1" />
+            </pattern>
+            <pattern id="container-wood" width="10" height="6" patternUnits="userSpaceOnUse">
+              <path d="M 0 3 L 10 3" fill="none" stroke="#e5d5bc" strokeWidth="0.6" />
+            </pattern>
+          </defs>
+
+          {/* Outer Length Dimension */}
+          {showLabels && (
+            <g id="container-dimensions">
+              <line x1={shellX} y1="12" x2={shellX + shellW} y2="12" stroke="#94a3b8" strokeWidth="0.8" strokeDasharray="3,1" />
+              <line x1={shellX} y1="8" x2={shellX} y2="16" stroke="#64748b" strokeWidth="1" />
+              <line x1={shellX + shellW} y1="8" x2={shellX + shellW} y2="16" stroke="#64748b" strokeWidth="1" />
+              <rect x="82" y="6" width="116" height="11" rx="2" fill="#ffffff" stroke="#cbd5e1" strokeWidth="0.6" />
+              <text x="140" y="13.5" textAnchor="middle" fontSize="4.5" fontWeight="bold" fill="#b45309">
+                {isContainer40ft ? '40FT ISO HIGH-CUBE · 12,192mm × 2,438mm' : '20FT ISO HIGH-CUBE · 6,058mm × 2,438mm'}
+              </text>
+              <text x="140" y="25" textAnchor="middle" fontSize="3.4" fontWeight="bold" fill="#64748b">
+                {isBaseShell
+                  ? 'BASE STUDIO · WINDOWS · DOORS · KITCHEN · BATH · ELEC & PLUMB'
+                  : isContainer40ft
+                  ? `CUSTOMIZED 40FT: ${effectivePlanId.toUpperCase()}`
+                  : '20FT · 1 BEDROOM · KITCHEN · TOILET & BATH'}
+              </text>
+            </g>
+          )}
+
+          {/* Floor Deck */}
+          <rect
+            x={shellX}
+            y={shellY}
+            width={shellW}
+            height={shellH}
+            fill={floorFill}
+            stroke={wallStroke}
+            strokeWidth="3.5"
+          />
+          <rect
+            x={shellX + 2}
+            y={shellY + 2}
+            width={shellW - 4}
+            height={shellH - 4}
+            fill="url(#container-wood)"
+            opacity="0.45"
+          />
+
+          {/* 4 ISO 1161 Corner Castings */}
+          {[
+            { cx: shellX - 2, cy: shellY - 2 },
+            { cx: shellX + shellW - 4, cy: shellY - 2 },
+            { cx: shellX - 2, cy: shellY + shellH - 4 },
+            { cx: shellX + shellW - 4, cy: shellY + shellH - 4 },
+          ].map((c, idx) => (
+            <rect key={idx} x={c.cx} y={c.cy} width="6" height="6" rx="0.8" fill="#0f172a" stroke="#f59e0b" strokeWidth="0.6" />
+          ))}
+
+          {/* Right End Twin Swing Cargo Doors (ISO Standard) */}
+          <line x1={shellX + shellW} y1={shellY + 5} x2={shellX + shellW + 12} y2={shellY + 18} stroke="#9a3412" strokeWidth="1.8" />
+          <line x1={shellX + shellW} y1={shellY + shellH - 5} x2={shellX + shellW + 12} y2={shellY + shellH - 18} stroke="#9a3412" strokeWidth="1.8" />
+          <path
+            d={`M ${shellX + shellW} ${shellY + 26} A 18 18 0 0 0 ${shellX + shellW + 12} ${shellY + 18}`}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth="0.7"
+            strokeDasharray="2,1"
+          />
+          <path
+            d={`M ${shellX + shellW} ${shellY + shellH - 26} A 18 18 0 0 1 ${shellX + shellW + 12} ${shellY + shellH - 18}`}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth="0.7"
+            strokeDasharray="2,1"
+          />
+          {showLabels && (
+            <text x={shellX + shellW + 6} y={shellY + shellH / 2 + 1} textAnchor="middle" fontSize="3.2" fontWeight="bold" fill="#9a3412" transform={`rotate(90 ${shellX + shellW + 6} ${shellY + shellH / 2})`}>
+              CARGO DOORS
+            </text>
+          )}
+
+          {/* Glazed Entry & Front / Back / Side Windows with Custom Sizing */}
+          {(() => {
+            const pxPerM = shellW / (isContainer40ft ? 12.19 : 6.06);
+            const getWinPx = (sz?: ContainerWindowSize) => {
+              if (!sz || sz === 'none') return 0;
+              const opt = CONTAINER_WINDOW_SIZE_OPTIONS.find((o) => o.id === sz);
+              return opt ? Math.round(opt.widthM * pxPerM) : 0;
+            };
+            const resolvedCW = resolveContainerWindowsConfig({
+              modelId,
+              floorPlan: effectivePlanId,
+              containerWindows,
+            });
+            const fL = getWinPx(resolvedCW.frontLeft);
+            const fC = isContainer40ft ? getWinPx(resolvedCW.frontCenter) : 0;
+            const fR = getWinPx(resolvedCW.frontRight);
+            const bL = getWinPx(resolvedCW.backLeft);
+            const bC = isContainer40ft ? getWinPx(resolvedCW.backCenter) : 0;
+            const bR = getWinPx(resolvedCW.backRight);
+            const sL = getWinPx(resolvedCW.sideLeft);
+            const sR = resolvedCW.sideRight === 'panoramic' ? Math.round(1.94 * pxPerM) : getWinPx(resolvedCW.sideRight);
+
+            const renderHorizWin = (cx: number, y: number, wPx: number, key: string) =>
+              wPx > 0 ? (
+                <line
+                  key={key}
+                  x1={cx - wPx / 2}
+                  y1={y}
+                  x2={cx + wPx / 2}
+                  y2={y}
+                  stroke="#38bdf8"
+                  strokeWidth="3.2"
+                />
+              ) : null;
+
+            const renderVertWin = (x: number, cy: number, hPx: number, key: string) =>
+              hPx > 0 ? (
+                <line
+                  key={key}
+                  x1={x}
+                  y1={cy - hPx / 2}
+                  x2={x}
+                  y2={cy + hPx / 2}
+                  stroke="#38bdf8"
+                  strokeWidth="3.2"
+                />
+              ) : null;
+
+            return (
+              <g id="container-custom-glazing">
+                {renderSlidingPatioDoor(
+                  doorLeftStart,
+                  doorRightEnd,
+                  shellY + shellH,
+                  'GLASS ENTRY DOOR'
+                )}
+                {isContainer40ft ? (
+                  <>
+                    {renderHorizWin(shellX + Math.round(shellW * 0.14), shellY + shellH, fL, 'fL40')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.65), shellY + shellH, fC, 'fC40')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.86), shellY + shellH, fR, 'fR40')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.14), shellY, bL, 'bL40')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.62), shellY, bC, 'bC40')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.86), shellY, bR, 'bR40')}
+                  </>
+                ) : (
+                  <>
+                    {renderHorizWin(shellX + Math.round(shellW * 0.21), shellY + shellH, fL, 'fL20')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.84), shellY + shellH, fR, 'fR20')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.19), shellY, bL, 'bL20')}
+                    {renderHorizWin(shellX + Math.round(shellW * 0.84), shellY, bR, 'bR20')}
+                  </>
+                )}
+                {renderVertWin(shellX, shellY + shellH / 2, Math.min(shellH - 12, sL), 'sL')}
+                {renderVertWin(shellX + shellW, shellY + shellH / 2, Math.min(shellH - 12, sR), 'sR')}
+              </g>
+            );
+          })()}
+
+          {/* Interior Zones */}
+          {isBaseShell ? (
+            <g id="container-base-shell-interior">
+              {showBath && renderContBathPod(shellX + 4, shellY + 3, isContainer40ft ? 42 : 49, 36)}
+              {showKitchen &&
+                renderContLKitchen(
+                  isContainer40ft
+                    ? shellX + (showBath ? 46 : 6)
+                    : shellX + (showBath ? 53 : 6),
+                  shellY + 3,
+                  isContainer40ft ? 48 : 50,
+                  16,
+                  15,
+                  34,
+                  'right'
+                )}
+              {hasRelaxationChair && (
+                <g>
+                  <circle cx={shellX + shellW - 14} cy={shellY + 14} r="8" fill="#fdf2f8" stroke="#be185d" strokeWidth="1.2" />
+                  <path d={`M ${shellX + shellW - 19} ${shellY + 19} A 6 6 0 1 1 ${shellX + shellW - 9} ${shellY + 9}`} fill="none" stroke="#be185d" strokeWidth="2.2" strokeLinecap="round" />
+                </g>
+              )}
+              {showLabels && (
+                <>
+                  <text x={shellX + Math.round(shellW * 0.72)} y={shellY + shellH - 22} textAnchor="middle" fontSize="3.6" fontWeight="bold" fill="#334155">
+                    OPEN FINISHED STUDIO FLOOR
+                  </text>
+                  <text x={shellX + Math.round(shellW * 0.72)} y={shellY + shellH - 16} textAnchor="middle" fontSize="2.7" fill="#64748b">
+                    Walls · Floor · Elec · Plumb Done (No Bed)
+                  </text>
+                </>
+              )}
+            </g>
+          ) : isTwoBedContainer ? (
+            <g id="container-2bed-split-interior">
+              {/* Bedroom 1 (West End) */}
+              <line x1={west2BedX} y1={shellY} x2={west2BedX} y2={shellY + 50} stroke={interiorWallStroke} strokeWidth="2.2" />
+              <line x1={west2BedX} y1={shellY + 66} x2={west2BedX} y2={shellY + shellH} stroke={interiorWallStroke} strokeWidth="2.2" />
+              {renderDoor(west2BedX, shellY + 50, west2BedX, shellY + 66, west2BedX - 16, shellY + 50, 1, '')}
+              {renderContBedEast(shellX + 4, shellY + 5, 42, 36, 'BED 1')}
+              {hasWardrobe && (
+                <rect x={west2BedX - 11} y={shellY + 4} width="9" height="22" rx="1" fill="#475569" stroke="#334155" strokeWidth="0.7" />
+              )}
+
+              {/* Central Toilet & Bath + L-Shaped Kitchen + Lounge Sofa */}
+              {showBath && renderContBathPod(west2BedX + 2, shellY + 3, 39, 36)}
+              {showKitchen && renderContLKitchen(shellX + 130, shellY + 3, 48, 16, 15, 34, 'right')}
+              {hasLivingSofa && renderContFrontSofa(shellX + 128, shellY + shellH - 18, 34, 15)}
+
+              {/* Bedroom 2 (East End) */}
+              <line x1={east2BedX} y1={shellY} x2={east2BedX} y2={shellY + 50} stroke={interiorWallStroke} strokeWidth="2.2" />
+              <line x1={east2BedX} y1={shellY + 66} x2={east2BedX} y2={shellY + shellH} stroke={interiorWallStroke} strokeWidth="2.2" />
+              {renderDoor(east2BedX, shellY + 50, east2BedX, shellY + 66, east2BedX + 16, shellY + 50, 0, '')}
+              {renderContBedWest(shellX + shellW - 46, shellY + 5, 42, 36, 'BED 2')}
+            </g>
+          ) : (
+            /* 1-Bedroom Converted Residential Layout (20FT & 40FT) */
+            <g id="container-1bed-interior">
+              {/* Enclosed Left Bedroom Partition + Door */}
+              <line x1={part1BedX} y1={shellY} x2={part1BedX} y2={shellY + 49} stroke={interiorWallStroke} strokeWidth="2.2" />
+              <line x1={part1BedX} y1={shellY + 66} x2={part1BedX} y2={shellY + shellH} stroke={interiorWallStroke} strokeWidth="2.2" />
+              {renderDoor(part1BedX, shellY + 49, part1BedX, shellY + 66, part1BedX - 16, shellY + 49, 1, '')}
+              {renderContBedEast(shellX + 4, shellY + 5, isContainer40ft ? 44 : 52, 37, 'BEDROOM 1')}
+              {hasWardrobe && (
+                <rect x={part1BedX - 11} y={shellY + 4} width="9" height="23" rx="1" fill="#475569" stroke="#334155" strokeWidth="0.7" />
+              )}
+
+              {/* Enclosed Toilet & Bath Pod */}
+              {showBath && renderContBathPod(part1BedX + 2, shellY + 3, isContainer40ft ? 40 : 49, 36)}
+
+              {/* L-Shaped Kitchen (Right Rear) */}
+              {showKitchen &&
+                renderContLKitchen(
+                  isContainer40ft ? shellX + 134 : shellX + 126,
+                  shellY + 3,
+                  50,
+                  16,
+                  15,
+                  34,
+                  isContainer40ft ? 'right' : 'left'
+                )}
+
+              {/* Lounge Sofa OR Bistro Dining (Right Front, opposite Kitchen — zero overlap) */}
+              {isOneBedLounge || hasLivingSofa ? (
+                isContainer40ft ? (
+                  renderDetailedSofa(shellX + 190, shellY + 5, 44, 16, 'south')
+                ) : (
+                  renderContFrontSofa(shellX + 128, shellY + shellH - 19, 44, 16)
+                )
+              ) : (
+                <g id="container-bistro-nook">
+                  <rect
+                    x={shellX + Math.round(shellW * 0.74)}
+                    y={shellY + shellH - 13}
+                    width="28"
+                    height="10"
+                    rx="1.2"
+                    fill="#475569"
+                    stroke="#1e293b"
+                    strokeWidth="0.7"
+                  />
+                  <circle cx={shellX + Math.round(shellW * 0.74) + 7} cy={shellY + shellH - 16} r="2.6" fill="#94a3b8" />
+                  <circle cx={shellX + Math.round(shellW * 0.74) + 21} cy={shellY + shellH - 16} r="2.6" fill="#94a3b8" />
+                </g>
+              )}
+
+              {/* Optional Wall-Mounted TV Console */}
+              {hasTvConsole && (
+                <rect
+                  x={part1BedX + (isContainer40ft ? 43 : 52)}
+                  y={shellY + 12}
+                  width="2"
+                  height="18"
+                  rx="0.5"
+                  fill="#0f172a"
+                  stroke="#38bdf8"
+                  strokeWidth="0.5"
+                />
+              )}
+            </g>
+          )}
         </svg>
       </div>
     );

@@ -85,7 +85,7 @@ export default function UserDashboard() {
   const [selectedProgressOrderId, setSelectedProgressOrderId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [modelFilter, setModelFilter] = useState<string>('all');
-  const [houseSeriesFilter, setHouseSeriesFilter] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding'>('all');
+  const [houseSeriesFilter, setHouseSeriesFilter] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding' | 'shipping-container'>('all');
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [activeSpecSheetData, setActiveSpecSheetData] = useState<{ state: CustomizationState; totalPrice: number } | null>(null);
   const [copiedShareKey, setCopiedShareKey] = useState<string | null>(null);
@@ -358,6 +358,7 @@ export default function UserDashboard() {
       if (houseSeriesFilter === 'apple-cabin') return m.series === 'apple-cabin' || m.id.includes('apple');
       if (houseSeriesFilter === 'space-capsule') return m.series === 'space-capsule' || m.id.includes('capsule');
       if (houseSeriesFilter === 'folding') return m.series === 'folding' || m.id.includes('folding') || m.id.includes('fast');
+      if (houseSeriesFilter === 'shipping-container') return m.series === 'shipping-container' || m.id.includes('shipping-container');
       return true;
     });
   }, [availableHouseModels, houseSeriesFilter]);
@@ -461,8 +462,13 @@ export default function UserDashboard() {
       hasLuxuryBathPod: true,
       hasLuxuryBedSuite: false,
       hasLivingSofa: false,
+      hasRelaxationChair: false,
+      hasCurtains: false,
+      curtainStyle: 'sheer-linen-curtain',
+      venetianBlindColor: 'natural-oak',
       hasHvacMiniSplit: false,
       hasExteriorPergolaDeck: false,
+      hasPatioDeck: false,
       hasBioDigester: false,
       hasSmartDoorLock: false,
       hasElectricBlinds: false,
@@ -490,8 +496,13 @@ export default function UserDashboard() {
       hasLuxuryBathPod: true,
       hasLuxuryBedSuite: false,
       hasLivingSofa: false,
+      hasRelaxationChair: false,
+      hasCurtains: false,
+      curtainStyle: 'sheer-linen-curtain',
+      venetianBlindColor: 'natural-oak',
       hasHvacMiniSplit: false,
       hasExteriorPergolaDeck: false,
+      hasPatioDeck: false,
       hasBioDigester: false,
       hasSmartDoorLock: false,
       hasElectricBlinds: false,
@@ -1045,6 +1056,7 @@ export default function UserDashboard() {
                     { id: 'apple-cabin', label: 'Apple Cabin Luxury', count: availableHouseModels.filter((m: any) => m.series === 'apple-cabin' || m.id.includes('apple')).length },
                     { id: 'space-capsule', label: 'Space Capsule Smart Living', count: availableHouseModels.filter((m: any) => m.series === 'space-capsule' || m.id.includes('capsule')).length },
                     { id: 'folding', label: 'Folding & Fast Assembly', count: availableHouseModels.filter((m: any) => m.series === 'folding' || m.id.includes('folding') || m.id.includes('fast')).length },
+                    { id: 'shipping-container', label: 'Traditional Shipping Containers', count: availableHouseModels.filter((m: any) => m.series === 'shipping-container' || m.id.includes('shipping-container')).length },
                   ].map((cat) => (
                     <button
                       key={cat.id}
@@ -1074,6 +1086,7 @@ export default function UserDashboard() {
                       'apple-cabin': { bg: 'bg-blue-50 border-blue-200', text: 'text-blue-700', label: 'Apple Cabin Luxury' },
                       'space-capsule': { bg: 'bg-purple-50 border-purple-200', text: 'text-purple-700', label: 'Space Capsule Series' },
                       folding: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', label: 'Folding Fast Assembly' },
+                      'shipping-container': { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-800', label: 'ISO Shipping Container' },
                     };
                     const sInfo = seriesColorMap[model.series] || {
                       bg: 'bg-gray-100 border-gray-200',

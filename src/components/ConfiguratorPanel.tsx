@@ -10,7 +10,10 @@ import {
   ElectricalTierId,
   FlooringId,
   RoofOptionId,
+  ContainerWindowSize,
   FloorPlanId,
+  CurtainStyleId,
+  VenetianBlindColorId,
 } from '../types';
 import { BASE_MODELS } from '../data/models';
 import {
@@ -18,6 +21,13 @@ import {
   INTERIOR_DOOR_OPTIONS,
   BATHROOM_DOOR_OPTIONS,
   FLOOR_PLAN_OPTIONS,
+  CONTAINER_WINDOW_SIZE_OPTIONS,
+  CONTAINER_WINDOW_SLOTS,
+  ContainerWindowSlotKey,
+  CURTAIN_STYLE_OPTIONS,
+  VENETIAN_BLIND_COLORS,
+  getContainerWindowsExtraCost,
+  resolveContainerWindowsConfig,
 } from '../data/options';
 import { FloorPlanDiagram } from './FloorPlanDiagram';
 import { SpecialModelRequestModal } from './SpecialModelRequestModal';
@@ -438,6 +448,106 @@ export function DoorWindowDiagram({ id }: { id: string }) {
   }
 }
 
+export function CurtainStyleDiagram({
+  id,
+  venetianColor = 'natural-oak',
+}: {
+  id: string;
+  venetianColor?: VenetianBlindColorId;
+}) {
+  switch (id) {
+    case 'venetian-blind': {
+      const palette =
+        venetianColor === 'white'
+          ? { slat: '#ffffff', stroke: '#cbd5e1', rail: '#f8fafc', cord: '#94a3b8', wand: '#cbd5e1' }
+          : venetianColor === 'walnut'
+          ? { slat: '#6f4a2e', stroke: '#452b18', rail: '#452b18', cord: '#334155', wand: '#1e293b' }
+          : venetianColor === 'charcoal'
+          ? { slat: '#27272a', stroke: '#09090b', rail: '#18181b', cord: '#52525b', wand: '#18181b' }
+          : { slat: '#d7b68d', stroke: '#855b36', rail: '#7c5634', cord: '#475569', wand: '#334155' };
+      return (
+        <svg viewBox="0 0 80 64" className="w-full h-full drop-shadow-xs">
+          <rect x="8" y="8" width="64" height="48" rx="2.5" fill="#1e293b" />
+          <rect x="11" y="11" width="58" height="42" rx="1.5" fill="#e0f2fe" />
+          {/* Headrail */}
+          <rect x="10" y="9" width="60" height="5" rx="1" fill={palette.rail} stroke={palette.stroke} strokeWidth="0.4" />
+          {/* Horizontal Venetian Blind Slats */}
+          {[16, 20, 24, 28, 32, 36, 40, 44].map((y) => (
+            <rect key={y} x="13" y={y} width="54" height="2.4" rx="0.6" fill={palette.slat} stroke={palette.stroke} strokeWidth="0.45" />
+          ))}
+          {/* Ladder Cords & Tilt Wand */}
+          <line x1="25" y1="14" x2="25" y2="47" stroke={palette.cord} strokeWidth="1" />
+          <line x1="55" y1="14" x2="55" y2="47" stroke={palette.cord} strokeWidth="1" />
+          <line x1="65" y1="14" x2="65" y2="39" stroke={palette.wand} strokeWidth="1.5" strokeLinecap="round" />
+          <rect x="13" y="47" width="54" height="3" rx="0.8" fill={palette.rail} stroke={palette.stroke} strokeWidth="0.4" />
+        </svg>
+      );
+    }
+    case 'blackout-drapery':
+      return (
+        <svg viewBox="0 0 80 64" className="w-full h-full drop-shadow-xs">
+          <rect x="10" y="10" width="60" height="46" rx="2" fill="#e0f2fe" stroke="#1e293b" strokeWidth="2.5" />
+          {/* Architectural Track Rod */}
+          <line x1="4" y1="7" x2="76" y2="7" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Left & Right Blackout Pleated Drapes */}
+          <rect x="8" y="8" width="22" height="50" rx="1.5" fill="#334155" />
+          <rect x="50" y="8" width="22" height="50" rx="1.5" fill="#334155" />
+          {[12, 17, 22, 27].map((x) => (
+            <line key={x} x1={x} y1="8" x2={x} y2="58" stroke="#1e293b" strokeWidth="1.3" />
+          ))}
+          {[54, 59, 64, 69].map((x) => (
+            <line key={x} x1={x} y1="8" x2={x} y2="58" stroke="#1e293b" strokeWidth="1.3" />
+          ))}
+        </svg>
+      );
+    case 'dual-sheer-blackout':
+      return (
+        <svg viewBox="0 0 80 64" className="w-full h-full drop-shadow-xs">
+          <rect x="10" y="10" width="60" height="46" rx="2" fill="#e0f2fe" stroke="#1e293b" strokeWidth="2.5" />
+          <line x1="4" y1="7" x2="76" y2="7" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Inner Sheer Veil */}
+          <rect x="14" y="9" width="52" height="48" fill="#faf7f2" opacity="0.72" />
+          {[22, 28, 34, 40, 46, 52, 58].map((x) => (
+            <line key={x} x1={x} y1="9" x2={x} y2="57" stroke="#cbd5e1" strokeWidth="1" />
+          ))}
+          {/* Outer Heavy Drape Stacks */}
+          <rect x="8" y="8" width="16" height="50" rx="1.5" fill="#57534e" />
+          <rect x="56" y="8" width="16" height="50" rx="1.5" fill="#57534e" />
+        </svg>
+      );
+    case 'roman-linen-shade':
+      return (
+        <svg viewBox="0 0 80 64" className="w-full h-full drop-shadow-xs">
+          <rect x="10" y="9" width="60" height="47" rx="2.5" fill="#1e293b" />
+          <rect x="13" y="12" width="54" height="41" rx="1.5" fill="#e0f2fe" />
+          {/* Stacked Horizontal Roman Folds */}
+          <rect x="13" y="12" width="54" height="24" fill="#ece6da" />
+          {[18, 24, 30, 36].map((y) => (
+            <line key={y} x1="13" y1={y} x2="67" y2={y} stroke="#a8a29e" strokeWidth="1.3" />
+          ))}
+          <rect x="13" y="35" width="54" height="2.5" fill="#78716c" />
+        </svg>
+      );
+    case 'sheer-linen-curtain':
+    default:
+      return (
+        <svg viewBox="0 0 80 64" className="w-full h-full drop-shadow-xs">
+          <rect x="10" y="10" width="60" height="46" rx="2" fill="#bae6fd" opacity="0.8" stroke="#1e293b" strokeWidth="2.5" />
+          <line x1="4" y1="7" x2="76" y2="7" stroke="#0f172a" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Translucent Ripple-Fold Linen Side Panels */}
+          <rect x="8" y="8" width="21" height="50" rx="1.5" fill="#faf7f0" opacity="0.92" stroke="#d6d3d1" strokeWidth="0.8" />
+          <rect x="51" y="8" width="21" height="50" rx="1.5" fill="#faf7f0" opacity="0.92" stroke="#d6d3d1" strokeWidth="0.8" />
+          {[13, 18, 23].map((x) => (
+            <line key={x} x1={x} y1="8" x2={x} y2="58" stroke="#d6d3d1" strokeWidth="1.2" />
+          ))}
+          {[56, 61, 66].map((x) => (
+            <line key={x} x1={x} y1="8" x2={x} y2="58" stroke="#d6d3d1" strokeWidth="1.2" />
+          ))}
+        </svg>
+      );
+  }
+}
+
 interface AddonInfoHighlight {
   label: string;
   value: string;
@@ -709,8 +819,8 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
 
   // Sub-filter states
   const [wallScope, setWallScope] = useState<'exterior' | 'interior'>('exterior');
-  const [modelSeriesFilter, setModelSeriesFilter] = useState<'all' | 'expandable' | 'apple-cabin' | 'space-capsule' | 'folding'>('all');
-  const [floorPlanFilter, setFloorPlanFilter] = useState<'all' | '1-bed' | '2-bed' | '3-bed' | '4-bed'>('all');
+  const [modelSeriesFilter, setModelSeriesFilter] = useState<'all' | 'expandable' | 'shipping-container' | 'apple-cabin' | 'space-capsule' | 'folding'>('all');
+  const [floorPlanFilter, setFloorPlanFilter] = useState<'all' | 'base' | '1-bed' | '2-bed' | '3-bed' | '4-bed'>('all');
   const [wallSubFilter, setWallSubFilter] = useState<string>('all');
   const [interiorWallSubFilter, setInteriorWallSubFilter] = useState<string>('all');
   const [glazingSubFilter, setGlazingSubFilter] = useState<
@@ -746,6 +856,27 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
   const availableWallOptions = useMemo(() => {
     return (config.wallOptions || []).filter((w: any) => w.isAvailable !== false && w.isActive !== false);
   }, [config.wallOptions]);
+
+  // Featured full-shell brand graphic wrap for Traditional Shipping Containers
+  const containerWrapOption = useMemo(() => {
+    return availableWallOptions.find((w: any) => w.id === 'brand-10apples-lime');
+  }, [availableWallOptions]);
+
+  // The 4 signature Traditional Container Exterior Fluted Cladding palettes (shown after Brand Wrap for containers)
+  const containerFlutedWallOptions = useMemo(() => {
+    const ids = ['fluted-antracite', 'fluted-walnut', 'fluted-oak', 'fluted-pale-oak'];
+    return ids
+      .map((id) => availableWallOptions.find((w: any) => w.id === id))
+      .filter(Boolean);
+  }, [availableWallOptions]);
+
+  // The 3 traditional ISO Container Corten/Marine steel finishes
+  const containerSteelWallOptions = useMemo(() => {
+    const ids = ['corten-oxide', 'cargo-navy', 'industrial-olive'];
+    return ids
+      .map((id) => availableWallOptions.find((w: any) => w.id === id))
+      .filter(Boolean);
+  }, [availableWallOptions]);
 
   // The 12 official Expandable House Factory Catalog finishes from the spec sheet
   const factory12WallOptions = useMemo(() => {
@@ -834,12 +965,19 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
     availableModels[0] ||
     config.models?.[0];
 
+  const isShippingContainer =
+    state.modelId.includes('shipping-container') ||
+    currentModel?.series === 'shipping-container';
+
   const isExpandableHouse =
-    state.modelId.includes('expandable') ||
-    state.modelId.includes('20ft') ||
-    state.modelId.includes('30ft') ||
-    state.modelId.includes('40ft') ||
-    currentModel?.series === 'expandable';
+    !isShippingContainer &&
+    (state.modelId.includes('expandable') ||
+      state.modelId.includes('20ft') ||
+      state.modelId.includes('30ft') ||
+      state.modelId.includes('40ft') ||
+      currentModel?.series === 'expandable');
+
+  const hasCustomizableFloorPlans = isExpandableHouse || isShippingContainer;
 
   const allFloorPlans = useMemo(() => {
     const rawList =
@@ -852,17 +990,20 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
   const modelFloorPlans = useMemo(() => {
     return allFloorPlans.filter((p: any) => {
       if (p.id === '10ft-1bed') return false;
+      if (isShippingContainer && !String(p.id).startsWith('container-')) return false;
+      if (!isShippingContainer && String(p.id).startsWith('container-')) return false;
       if (Array.isArray(p.availableModels)) {
         return p.availableModels.includes(state.modelId);
       }
       return true;
     });
-  }, [allFloorPlans, state.modelId]);
+  }, [allFloorPlans, state.modelId, isShippingContainer]);
 
-  // Filtered floor plan options (exclusive to expandable houses)
+  // Filtered floor plan options (expandable houses & traditional shipping containers)
   const filteredFloorPlans = useMemo(() => {
     return modelFloorPlans.filter((p: any) => {
       if (floorPlanFilter === 'all') return true;
+      if (floorPlanFilter === 'base') return p.bedrooms === 0;
       if (floorPlanFilter === '1-bed') return p.bedrooms === 1;
       if (floorPlanFilter === '2-bed') return p.bedrooms === 2;
       if (floorPlanFilter === '3-bed') return p.bedrooms === 3;
@@ -882,7 +1023,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
 
   const allCategories = [
     { id: 'Base House', label: 'Base House', icon: Home, count: availableModels.length },
-    ...(isExpandableHouse
+    ...(hasCustomizableFloorPlans
       ? [
           {
             id: 'Floor plan',
@@ -947,50 +1088,80 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
   const filteredModels = availableModels.filter((m: any) => {
     if (modelSeriesFilter === 'all') return true;
     if (modelSeriesFilter === 'expandable') return m.series === 'expandable' || m.id.includes('expandable');
+    if (modelSeriesFilter === 'shipping-container') return m.series === 'shipping-container' || m.id.includes('shipping-container');
     if (modelSeriesFilter === 'apple-cabin') return m.series === 'apple-cabin' || m.id === 'studio' || m.id === 'one-bedroom' || m.id === 'two-bedroom' || m.id.includes('apple');
     if (modelSeriesFilter === 'space-capsule') return m.series === 'space-capsule' || m.id.includes('space-capsule');
     if (modelSeriesFilter === 'folding') return m.series === 'folding' || m.id.includes('folding') || m.id.includes('assembly');
     return true;
   });
 
-  // Filtered wall options
-  const filteredWallOptions = availableWallOptions.filter((w: any) => {
-    if (wallSubFilter === 'all') return true;
-    if (wallSubFilter === 'Factory 12 Catalog') return w.category === 'Factory 12 Catalog';
-    if (wallSubFilter === 'Wood Grain') {
-      return (
-        w.id === 'wenge' ||
-        w.id === 'big-eye-wood' ||
-        w.id === 'pine-knot' ||
-        w.name?.includes('Wood') ||
-        w.name?.includes('Pine') ||
-        w.badge?.includes('Wood') ||
-        w.badge?.includes('Timber')
-      );
-    }
-    if (wallSubFilter === 'Carved Masonry') {
-      return (
-        w.id === 'ancient-wall-grey' ||
-        w.id === 'angel-white' ||
-        w.id === 'desert-yellow' ||
-        w.category === 'Metal Carved Panel' ||
-        w.badge?.includes('Carved') ||
-        w.badge?.includes('Sandstone')
-      );
-    }
-    if (wallSubFilter === 'Brick Masonry') {
-      return (
-        w.id === 'multi-color-brick' ||
-        w.id === 'culture-stone' ||
-        w.id === 'golden-buff-brick' ||
-        w.id === 'classic-red-brick' ||
-        w.id === 'antique-blue-brick' ||
-        w.badge?.includes('Brick') ||
-        w.badge?.includes('Stone')
-      );
-    }
-    return w.category === wallSubFilter;
-  });
+  // Filtered wall options (prioritize 10apples Brand Wrap & Fluted Palettes first for Traditional Shipping Containers)
+  const filteredWallOptions = useMemo(() => {
+    const containerFlutedOrder = ['fluted-antracite', 'fluted-walnut', 'fluted-oak', 'fluted-pale-oak'];
+    const containerSteelOrder = ['corten-oxide', 'cargo-navy', 'industrial-olive'];
+
+    const matched = availableWallOptions.filter((w: any) => {
+      if (wallSubFilter === 'all') return true;
+      if (wallSubFilter === 'Container Wrap') return w.category === 'Container Wrap' || w.id === 'brand-10apples-lime';
+      if (wallSubFilter === 'Container Fluted') return w.category === 'Container Fluted' || containerFlutedOrder.includes(w.id);
+      if (wallSubFilter === 'Factory 12 Catalog') return w.category === 'Factory 12 Catalog';
+      if (wallSubFilter === 'Container Steel') return w.category === 'Container Steel';
+      if (wallSubFilter === 'Wood Grain') {
+        return (
+          w.id === 'wenge' ||
+          w.id === 'big-eye-wood' ||
+          w.id === 'pine-knot' ||
+          w.id === 'fluted-walnut' ||
+          w.id === 'fluted-oak' ||
+          w.id === 'fluted-pale-oak' ||
+          w.name?.includes('Wood') ||
+          w.name?.includes('Pine') ||
+          w.badge?.includes('Wood') ||
+          w.badge?.includes('Timber')
+        );
+      }
+      if (wallSubFilter === 'Carved Masonry') {
+        return (
+          w.id === 'ancient-wall-grey' ||
+          w.id === 'angel-white' ||
+          w.id === 'desert-yellow' ||
+          w.category === 'Metal Carved Panel' ||
+          w.badge?.includes('Carved') ||
+          w.badge?.includes('Sandstone')
+        );
+      }
+      if (wallSubFilter === 'Brick Masonry') {
+        return (
+          w.id === 'multi-color-brick' ||
+          w.id === 'culture-stone' ||
+          w.id === 'golden-buff-brick' ||
+          w.id === 'classic-red-brick' ||
+          w.id === 'antique-blue-brick' ||
+          w.badge?.includes('Brick') ||
+          w.badge?.includes('Stone')
+        );
+      }
+      return w.category === wallSubFilter;
+    });
+
+    const getPriority = (w: any) => {
+      const isWrap = w.id === 'brand-10apples-lime';
+      const flutedIdx = containerFlutedOrder.indexOf(w.id);
+      const steelIdx = containerSteelOrder.indexOf(w.id);
+      if (isShippingContainer) {
+        if (isWrap) return -1;
+        if (flutedIdx !== -1) return flutedIdx;
+        if (steelIdx !== -1) return 10 + steelIdx;
+        return 100;
+      }
+      if (isWrap) return 190;
+      if (flutedIdx !== -1) return 200 + flutedIdx;
+      if (steelIdx !== -1) return 220 + steelIdx;
+      return 0;
+    };
+
+    return [...matched].sort((a: any, b: any) => getPriority(a) - getPriority(b));
+  }, [availableWallOptions, wallSubFilter, isShippingContainer]);
 
   // Filtered windows & doors options
   const filteredGlazingOptions = availableGlazingOptions.filter((g: any) => {
@@ -1216,6 +1387,54 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                     <span>🛋️</span>
                     <span>{state.hasLivingSofa ? '✓ Sofa' : '+ Sofa'}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange((prev) => ({ ...prev, hasRelaxationChair: !prev.hasRelaxationChair }))}
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                      state.hasRelaxationChair
+                        ? 'bg-rose-100 text-rose-900 border border-rose-300'
+                        : 'bg-white text-gray-500 border border-gray-300'
+                    }`}
+                  >
+                    <span>🪑</span>
+                    <span>{state.hasRelaxationChair ? '✓ Chair' : '+ Chair'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange((prev) => ({ ...prev, hasCurtains: !prev.hasCurtains }))}
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                      state.hasCurtains
+                        ? 'bg-teal-100 text-teal-900 border border-teal-300'
+                        : 'bg-white text-gray-500 border border-gray-300'
+                    }`}
+                  >
+                    <span>🪟</span>
+                    <span>{state.hasCurtains ? '✓ Curtains' : '+ Curtains'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange((prev) => ({ ...prev, hasPatioDeck: !prev.hasPatioDeck }))}
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                      state.hasPatioDeck
+                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        : 'bg-white text-gray-500 border border-gray-300'
+                    }`}
+                  >
+                    <span>🪵</span>
+                    <span>{state.hasPatioDeck ? '✓ Patio' : '+ Patio'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange((prev) => ({ ...prev, hasExteriorPergolaDeck: !prev.hasExteriorPergolaDeck }))}
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                      state.hasExteriorPergolaDeck
+                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        : 'bg-white text-gray-500 border border-gray-300'
+                    }`}
+                  >
+                    <span>🌿</span>
+                    <span>{state.hasExteriorPergolaDeck ? '✓ Pergola' : '+ Pergola'}</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -1308,6 +1527,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
               {[
                 { id: 'all', label: 'All Series' },
                 { id: 'expandable', label: 'Expandable' },
+                { id: 'shipping-container', label: 'Shipping Containers' },
                 { id: 'apple-cabin', label: 'Apple Cabin' },
                 { id: 'space-capsule', label: 'Space Capsule' },
                 { id: 'folding', label: 'Folding / Fast Pack' },
@@ -1342,7 +1562,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                     Special Factory Order
                   </div>
                   <h4 className="text-sm font-black text-gray-950">
-                    Request a Model in {modelSeriesFilter === 'all' ? 'Modular' : modelSeriesFilter === 'apple-cabin' ? 'Apple Cabin' : modelSeriesFilter === 'space-capsule' ? 'Space Capsule' : modelSeriesFilter === 'folding' ? 'Folding / Fast Pack' : 'Expandable'} Series
+                    Request a Model in {modelSeriesFilter === 'all' ? 'Modular' : modelSeriesFilter === 'shipping-container' ? 'Shipping Container' : modelSeriesFilter === 'apple-cabin' ? 'Apple Cabin' : modelSeriesFilter === 'space-capsule' ? 'Space Capsule' : modelSeriesFilter === 'folding' ? 'Folding / Fast Pack' : 'Expandable'} Series
                   </h4>
                   <p className="text-xs text-gray-600 max-w-sm mx-auto leading-relaxed">
                     Standard catalog units for this series are currently customized to order or factory-reserved. Click below to submit a <strong>Special Request to 10Apples</strong> for custom dimensions, tailored room partitions, or bespoke finishes.
@@ -1507,19 +1727,19 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
         )}
 
         {/* =========================================================================
-            FLOOR PLAN SELECTION (20FT, 30FT & 40FT DOUBLE-WING EXPANDABLE EXCLUSIVE)
+            FLOOR PLAN SELECTION (EXPANDABLE HOUSES & TRADITIONAL SHIPPING CONTAINERS)
            ========================================================================= */}
         {activeCategory === 'Floor plan' && (
           <div className="space-y-4">
-            {!isExpandableHouse ? (
+            {!hasCustomizableFloorPlans ? (
               <div className="p-6 rounded-2xl bg-amber-50/70 border border-amber-200 text-center space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
                   <LayoutGrid className="w-6 h-6" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-gray-950 text-sm">Double-Wing Expandable Exclusive Feature</h4>
+                  <h4 className="font-bold text-gray-950 text-sm">Expandable &amp; Container Floor Plan Feature</h4>
                   <p className="text-xs text-gray-600 mt-1 max-w-sm mx-auto">
-                    The Floor plan customization feature is exclusively engineered for the 10ft, 20ft, 30ft, and 40ft Double-Wing Expandable models.
+                    Floor plan layout customization is engineered for the Double-Wing Expandable models and Traditional 20FT / 40FT ISO Shipping Containers.
                   </p>
                 </div>
                 <div className="flex flex-col gap-2 pt-2 max-w-xs mx-auto">
@@ -1551,6 +1771,13 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                   >
                     Switch to 40FT Flagship Expandable
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectModel('shipping-container-20ft')}
+                    className="w-full py-2 px-3 rounded-xl bg-orange-50 border border-orange-200 text-orange-900 text-xs font-bold hover:bg-orange-100 transition-colors cursor-pointer"
+                  >
+                    Switch to 20FT Traditional Shipping Container
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1563,15 +1790,17 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                         Floor plan Customization
                       </h3>
                       <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wider bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                        Double-Wing Exclusive
+                        {isShippingContainer ? 'ISO Shipping Container' : 'Double-Wing Exclusive'}
                       </span>
                     </div>
                     <span className="text-[10px] font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md font-mono">
-                      {currentModel.name?.split(' ')[0] || '20FT'} Selected
+                      {currentModel.name?.split(' ').slice(0, 2).join(' ') || '20FT'} Selected
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">
-                    Customize room partitions, baths, and living zones for expandable footprints.
+                    {isShippingContainer
+                      ? 'Start with the Base Traditional ISO Steel Shell ($0) or choose a customized 1–2 bedroom interior conversion.'
+                      : 'Customize room partitions, baths, and living zones for expandable footprints.'}
                   </p>
                 </div>
 
@@ -1622,12 +1851,18 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
 
                 {/* Model Footprint Selector Tabs */}
                 <div className="bg-gray-50/80 p-2 rounded-2xl border border-gray-200/80 flex items-center justify-between gap-1 text-xs">
-                  {[
-                    { id: 'expandable-10ft', label: '10FT Micro', area: '18 m²' },
-                    { id: 'expandable-20ft', label: '20FT Expandable', area: '38 m²' },
-                    { id: 'expandable-30ft', label: '30FT Expandable', area: '58 m²' },
-                    { id: 'expandable-40ft', label: '40FT Flagship', area: '75 m²' },
-                  ].map((m) => {
+                  {(isShippingContainer
+                    ? [
+                        { id: 'shipping-container-20ft', label: '20FT Container', area: '14.8 m²' },
+                        { id: 'shipping-container-40ft', label: '40FT Container', area: '29.7 m²' },
+                      ]
+                    : [
+                        { id: 'expandable-10ft', label: '10FT Micro', area: '18 m²' },
+                        { id: 'expandable-20ft', label: '20FT Expandable', area: '38 m²' },
+                        { id: 'expandable-30ft', label: '30FT Expandable', area: '58 m²' },
+                        { id: 'expandable-40ft', label: '40FT Flagship', area: '75 m²' },
+                      ]
+                  ).map((m) => {
                     const isCur = state.modelId === m.id;
                     return (
                       <button
@@ -1862,13 +2097,23 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                   <>
                     {/* Bedroom / Layout Filter Chips */}
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                  {[
-                    { id: 'all', label: `All Floor Plans (${modelFloorPlans.length})` },
-                    { id: '1-bed', label: `1 Bedroom (${modelFloorPlans.filter((p: any) => p.bedrooms === 1).length})` },
-                    { id: '2-bed', label: `2 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 2).length})` },
-                    { id: '3-bed', label: `3 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 3).length})` },
-                    { id: '4-bed', label: `4 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 4).length})` },
-                  ].map((filter) => {
+                  {(isShippingContainer
+                    ? [
+                        { id: 'all', label: `All Layouts (${modelFloorPlans.length})` },
+                        { id: 'base', label: `Base Option (${modelFloorPlans.filter((p: any) => p.bedrooms === 0).length})` },
+                        { id: '1-bed', label: `1 Bedroom (${modelFloorPlans.filter((p: any) => p.bedrooms === 1).length})` },
+                        ...(modelFloorPlans.some((p: any) => p.bedrooms === 2)
+                          ? [{ id: '2-bed', label: `2 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 2).length})` }]
+                          : []),
+                      ]
+                    : [
+                        { id: 'all', label: `All Floor Plans (${modelFloorPlans.length})` },
+                        { id: '1-bed', label: `1 Bedroom (${modelFloorPlans.filter((p: any) => p.bedrooms === 1).length})` },
+                        { id: '2-bed', label: `2 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 2).length})` },
+                        { id: '3-bed', label: `3 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 3).length})` },
+                        { id: '4-bed', label: `4 Bedrooms (${modelFloorPlans.filter((p: any) => p.bedrooms === 4).length})` },
+                      ]
+                  ).map((filter) => {
                     const isActive = floorPlanFilter === filter.id;
                     return (
                       <button
@@ -1890,9 +2135,11 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                 {/* List of Floor Plans matching the attached factory blueprint catalog */}
                 <div className="grid grid-cols-1 gap-3.5">
                   {filteredFloorPlans.map((plan: any) => {
-                    const isSelected = (state.floorPlan || '2-bed-1-bath') === plan.id;
-                    const resolvedBedroomLayout: '1-bedroom' | '2-bedroom' | '3-bedroom' | '4-bedroom' =
-                      plan.bedrooms === 1
+                    const isSelected = (state.floorPlan || (isShippingContainer ? 'container-base-shell' : '2-bed-1-bath')) === plan.id;
+                    const resolvedBedroomLayout: 'base-shell' | '1-bedroom' | '2-bedroom' | '3-bedroom' | '4-bedroom' =
+                      plan.bedrooms === 0
+                        ? 'base-shell'
+                        : plan.bedrooms === 1
                         ? '1-bedroom'
                         : plan.bedrooms === 3
                         ? '3-bedroom'
@@ -1901,6 +2148,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                         : '2-bedroom';
                     const planPrice = getItemPriceForModel(plan, state.modelId, config.models);
                     const planUnitSpec = plan.unitSpecs?.[state.modelId]?.specDetail;
+                    const isContainerBase = plan.id === 'container-base-shell';
 
                     return (
                       <div
@@ -1940,7 +2188,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                                 : `+${formatCurrency(planPrice * markupFactor, config.currency, { ratesMap: config.exchangeRates })}`}
                             </div>
                             <div className="text-[9px] text-gray-400">
-                              {planPrice === 0 ? 'Standard setup' : 'Bedroom addition'}
+                              {planPrice === 0 ? 'Base setup' : isShippingContainer ? 'Interior fitout' : 'Bedroom addition'}
                             </div>
                           </div>
                         </div>
@@ -1954,8 +2202,23 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                             hasWardrobe={Boolean(state.hasWardrobe)}
                             hasTvConsole={Boolean(state.hasTvConsole)}
                             hasHvacMiniSplit={Boolean(state.hasHvacMiniSplit || state.hasAirConditionerUnit)}
-                            hasKitchenette={Boolean(state.hasKitchenetteModule)}
-                            hasBathPod={Boolean(state.hasLuxuryBathPod)}
+                            hasLivingSofa={Boolean(state.hasLivingSofa)}
+                            hasRelaxationChair={Boolean(state.hasRelaxationChair)}
+                            containerWindows={state.containerWindows}
+                            hasKitchenette={
+                              isContainerBase
+                                ? (isSelected ? Boolean(state.hasKitchenetteModule) : true)
+                                : isSelected
+                                ? Boolean(state.hasKitchenetteModule)
+                                : plan.id !== '4-bed-quad-suite'
+                            }
+                            hasBathPod={
+                              isContainerBase
+                                ? (isSelected ? Boolean(state.hasLuxuryBathPod) : true)
+                                : isSelected
+                                ? Boolean(state.hasLuxuryBathPod)
+                                : true
+                            }
                             showLabels={true}
                             className="w-full h-44 rounded-xl border border-amber-200/60"
                           />
@@ -1969,10 +2232,19 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                                 floorPlan: plan.id,
                                 bedroomLayout: resolvedBedroomLayout,
                                 hasLuxuryBathPod: true,
-                                hasKitchenetteModule: plan.id !== '4-bed-quad-suite',
+                                hasKitchenetteModule: isContainerBase ? true : plan.id !== '4-bed-quad-suite',
+                                ...(isContainerBase
+                                  ? {
+                                      hasLuxuryBedSuite: false,
+                                      hasLivingSofa: false,
+                                      hasRelaxationChair: false,
+                                      hasWardrobe: false,
+                                      hasTvConsole: false,
+                                    }
+                                  : {}),
                               }));
                               if (onPerspectiveChange) onPerspectiveChange('top-down-floorplan');
-                              if (!cutawayMode && onCutawayToggle) onCutawayToggle();
+                              if (!cutawayMode && onCutawayToggle) onCutawayToggle(true);
                             }}
                             className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-gray-900/95 hover:bg-gray-900 text-white text-[10px] font-bold flex items-center gap-1 transition-all shadow-xs cursor-pointer"
                           >
@@ -1985,23 +2257,31 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                         <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                           <div className="flex items-center gap-1.5 p-1 rounded-lg bg-gray-50 border border-gray-100 text-gray-700 font-semibold min-w-0">
                             <Bed className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                            <span className="truncate">{plan.bedrooms} Bed{plan.bedrooms > 1 ? 's' : ''}</span>
+                            <span className="truncate">
+                              {plan.bedrooms === 0 ? '0 Bed · Studio' : `${plan.bedrooms} Bed${plan.bedrooms > 1 ? 's' : ''}`}
+                            </span>
                           </div>
                           <div className="flex items-center gap-1.5 p-1 rounded-lg bg-gray-50 border border-gray-100 text-gray-700 font-semibold min-w-0">
                             <Bath className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span className="truncate">1 Restroom</span>
+                            <span className="truncate">
+                              {plan.bathrooms === 0 ? 'Optional Bath' : isContainerBase ? '1 Toilet & Bath' : `${plan.bathrooms} Restroom`}
+                            </span>
                           </div>
                           <div className="flex items-center gap-1.5 p-1 rounded-lg bg-gray-50 border border-gray-100 text-gray-700 font-semibold min-w-0">
                             <Tv className="w-3.5 h-3.5 text-purple-600 shrink-0" />
-                            <span className="truncate">{plan.livingRooms > 0 ? `${plan.livingRooms} Living` : 'Quad Enclosed'}</span>
+                            <span className="truncate">
+                              {isContainerBase ? 'Elec + Plumb' : plan.livingRooms > 0 ? `${plan.livingRooms} Living` : 'Quad Enclosed'}
+                            </span>
                           </div>
                           <div className="flex items-center gap-1.5 p-1 rounded-lg bg-gray-50 border border-gray-100 text-gray-700 font-semibold min-w-0">
                             <Utensils className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                             <span className="truncate">
-                              {plan.id === '4-bed-quad-suite'
+                              {isContainerBase
+                                ? 'Kitchenette'
+                                : plan.id === '4-bed-quad-suite'
                                 ? 'Communal Hall'
                                 : plan.id.includes('lounge')
-                                ? 'Peninsula Bar'
+                                ? 'Lounge & Bar'
                                 : plan.id.includes('dining')
                                 ? 'Banquet 8-Seat'
                                 : 'Kitchenette'}
@@ -2039,10 +2319,19 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                               floorPlan: plan.id,
                               bedroomLayout: resolvedBedroomLayout,
                               hasLuxuryBathPod: true,
-                              hasKitchenetteModule: plan.id !== '4-bed-quad-suite',
+                              hasKitchenetteModule: isContainerBase ? true : plan.id !== '4-bed-quad-suite',
+                              ...(isContainerBase
+                                ? {
+                                    hasLuxuryBedSuite: false,
+                                    hasLivingSofa: false,
+                                    hasRelaxationChair: false,
+                                    hasWardrobe: false,
+                                    hasTvConsole: false,
+                                  }
+                                : {}),
                             }));
                             if (onPerspectiveChange) onPerspectiveChange('top-down-floorplan');
-                            if (!cutawayMode && onCutawayToggle) onCutawayToggle();
+                            if (!cutawayMode && onCutawayToggle) onCutawayToggle(true);
                           }}
                           className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                             isSelected
@@ -2254,99 +2543,297 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                ================================================================= */}
             {wallScope === 'exterior' && (
               <div className="space-y-4">
-                {/* Quick 12-Design Factory Catalog Swatch Grid */}
-                <div className="bg-white border border-gray-200/90 rounded-2xl p-3.5 space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-orange-600" />
-                      <span className="text-xs font-bold text-gray-950">
-                        12 Official Factory Exterior Designs
+                {isShippingContainer ? (
+                  /* Container Exterior Showcase: 10apples Signature Wrap + 4 Fluted Cladding Palettes + ISO Steel */
+                  <div className="bg-white border border-gray-200/90 rounded-2xl p-3.5 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-orange-600" />
+                        <span className="text-xs font-bold text-gray-950">
+                          Container Exterior Palettes
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold text-orange-800 bg-orange-100/90 border border-orange-200 px-2 py-0.5 rounded-full">
+                        Signature Wrap & Fluted
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold text-orange-800 bg-orange-100/90 border border-orange-200 px-2 py-0.5 rounded-full">
-                      Spec Sheet Catalog (12)
-                    </span>
-                  </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    {factory12WallOptions.map((opt: any) => {
-                      const isCurrent = state.wallCladding === opt.id;
-                      const englishName = opt.name.split(' (')[0];
-                      const isWood = opt.id === 'wenge' || opt.id === 'big-eye-wood' || opt.id === 'pine-knot';
-                      const isBrick = opt.id === 'multi-color-brick' || opt.id === 'golden-buff-brick' || opt.id === 'classic-red-brick' || opt.id === 'antique-blue-brick';
-                      const isStone = opt.id === 'culture-stone' || opt.id === 'ancient-wall-grey';
-                      const isGreen = opt.id === 'grass-green';
-
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChange((prev) => ({ ...prev, wallCladding: opt.id }))}
-                          className={`group flex flex-col items-center gap-1.5 p-2 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.98] ${
-                            isCurrent
-                              ? 'bg-orange-50/50 border-orange-500 ring-2 ring-orange-500/25 shadow-xs'
-                              : 'bg-white border-gray-200 hover:border-orange-300 hover:bg-orange-50/20 shadow-2xs'
-                          }`}
-                          title={`${englishName} — ${getItemPriceForModel(opt, state.modelId, config.models) === 0 ? 'Included' : formatCurrency(getItemPriceForModel(opt, state.modelId, config.models) * markupFactor, config.currency, { ratesMap: config.exchangeRates })}`}
-                        >
+                    {containerWrapOption && (
+                      <button
+                        type="button"
+                        onClick={() => onChange((prev) => ({ ...prev, wallCladding: containerWrapOption.id }))}
+                        className={`w-full group flex items-center gap-3 p-2.5 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.99] text-left ${
+                          state.wallCladding === containerWrapOption.id
+                            ? 'bg-lime-50/70 border-lime-500 ring-2 ring-lime-500/30 shadow-xs'
+                            : 'bg-gray-50/60 border-gray-200 hover:border-lime-400 hover:bg-lime-50/30'
+                        }`}
+                      >
+                        <div className="w-24 h-14 rounded-xl border border-black/15 overflow-hidden shrink-0 relative bg-[#7fff00]">
+                          <img
+                            src={containerWrapOption.image || '/assets/aistudio/branding_96a37264.png'}
+                            alt={containerWrapOption.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-extrabold text-gray-950 truncate">
+                              {containerWrapOption.name}
+                            </span>
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#7fff00] text-black border border-black/10">
+                              360° Shell Wrap
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-gray-600 line-clamp-2 mt-0.5 leading-snug">
+                            Full-perimeter lime chartreuse graphic wrap across front, back & cargo ends.
+                          </p>
+                        </div>
+                        <div className="shrink-0 flex flex-col items-end gap-1">
                           <span
-                            className="w-10 h-10 rounded-xl border border-black/15 shadow-2xs shrink-0 flex items-center justify-center relative overflow-hidden transition-transform group-hover:scale-105"
-                            style={{ backgroundColor: opt.color || '#ccc' }}
-                          >
-                            {/* Realistic Simulated Visual Reliefs */}
-                            {isWood && (
-                              <div className="w-full h-full flex justify-between px-0.5 py-0.5 opacity-60">
-                                <span className="w-1 h-full bg-black/25 rounded-xs" />
-                                <span className="w-1 h-full bg-black/25 rounded-xs" />
-                                <span className="w-1 h-full bg-black/25 rounded-xs" />
-                              </div>
-                            )}
-                            {isBrick && (
-                              <div className="absolute inset-0 opacity-40 bg-[repeating-linear-gradient(0deg,transparent,transparent_4px,rgba(0,0,0,0.3)_4px,rgba(0,0,0,0.3)_5px)]" />
-                            )}
-                            {isStone && (
-                              <div className="absolute inset-0 opacity-45 bg-[radial-gradient(#000_1px,transparent_1px)] [background-size:4px_4px]" />
-                            )}
-                            {isGreen && (
-                              <div className="absolute inset-0 opacity-30 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.6),transparent)]" />
-                            )}
-                            {isCurrent && (
-                              <span className="text-xs font-black text-white z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                                ✓
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-[10px] font-bold text-gray-900 truncate w-full text-center leading-tight tracking-tight">
-                            {englishName}
-                          </span>
-                          <span
-                            className={`text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded-full transition-colors truncate max-w-full ${
-                              isCurrent
-                                ? 'bg-orange-600 text-white shadow-2xs'
-                                : 'bg-gray-100 text-gray-600 group-hover:bg-orange-100/80 group-hover:text-orange-900'
+                            className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-full ${
+                              state.wallCladding === containerWrapOption.id
+                                ? 'bg-black text-[#7fff00]'
+                                : 'bg-gray-200 text-gray-700'
                             }`}
                           >
-                            {getItemPriceForModel(opt, state.modelId, config.models) === 0
+                            {getItemPriceForModel(containerWrapOption, state.modelId, config.models) === 0
                               ? 'Included'
-                              : formatCurrency(getItemPriceForModel(opt, state.modelId, config.models) * markupFactor, config.currency, { showPlus: true, ratesMap: config.exchangeRates })}
+                              : formatCurrency(
+                                  getItemPriceForModel(containerWrapOption, state.modelId, config.models) * markupFactor,
+                                  config.currency,
+                                  { showPlus: true, ratesMap: config.exchangeRates }
+                                )}
                           </span>
-                        </button>
-                      );
-                    })}
+                          {state.wallCladding === containerWrapOption.id && (
+                            <span className="w-5 h-5 rounded-full bg-black text-[#7fff00] text-[10px] font-black flex items-center justify-center">
+                              ✓
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    )}
+
+                    <div className="grid grid-cols-4 gap-2">
+                      {containerFlutedWallOptions.map((opt: any) => {
+                        const isCurrent = state.wallCladding === opt.id;
+                        const shortLabel = opt.name.replace(/\s*Fluted Cladding/i, '').trim();
+                        const priceVal = getItemPriceForModel(opt, state.modelId, config.models);
+                        const fluteShadow =
+                          opt.id === 'fluted-antracite'
+                            ? 'rgba(0,0,0,0.68)'
+                            : opt.id === 'fluted-pale-oak'
+                            ? 'rgba(92,76,58,0.42)'
+                            : 'rgba(28,16,8,0.52)';
+                        const fluteHighlight =
+                          opt.id === 'fluted-antracite'
+                            ? 'rgba(255,255,255,0.12)'
+                            : 'rgba(255,255,255,0.22)';
+
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChange((prev) => ({ ...prev, wallCladding: opt.id }))}
+                            className={`group flex flex-col items-center gap-1.5 p-2 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.98] ${
+                              isCurrent
+                                ? 'bg-orange-50/50 border-orange-500 ring-2 ring-orange-500/25 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-orange-300 hover:bg-orange-50/20 shadow-2xs'
+                            }`}
+                            title={`${opt.name} — ${priceVal === 0 ? 'Included' : formatCurrency(priceVal * markupFactor, config.currency, { ratesMap: config.exchangeRates })}`}
+                          >
+                            <span
+                              className="w-full h-14 rounded-xl border border-black/20 shadow-inner shrink-0 flex items-center justify-center relative overflow-hidden transition-transform group-hover:scale-[1.03]"
+                              style={{
+                                backgroundColor: opt.color || '#ccc',
+                                backgroundImage: `repeating-linear-gradient(90deg, ${fluteHighlight} 0px, transparent 2px, transparent 5px, ${fluteShadow} 6px, ${fluteShadow} 8px)`,
+                              }}
+                            >
+                              {isCurrent && (
+                                <span className="w-5 h-5 rounded-full bg-orange-600/95 text-[11px] font-black text-white z-10 flex items-center justify-center shadow-sm">
+                                  ✓
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-900 truncate w-full text-center leading-tight">
+                              {shortLabel}
+                            </span>
+                            <span
+                              className={`text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded-full transition-colors truncate max-w-full ${
+                                isCurrent
+                                  ? 'bg-orange-600 text-white shadow-2xs'
+                                  : 'bg-gray-100 text-gray-600 group-hover:bg-orange-100/80 group-hover:text-orange-900'
+                              }`}
+                            >
+                              {priceVal === 0
+                                ? 'Included'
+                                : formatCurrency(priceVal * markupFactor, config.currency, { showPlus: true, ratesMap: config.exchangeRates })}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {containerSteelWallOptions.length > 0 && (
+                      <div className="pt-2 border-t border-gray-100 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                            Corrugated ISO Steel
+                          </span>
+                          <span className="text-[9px] font-mono text-gray-400">SPA-H Weathering</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {containerSteelWallOptions.map((opt: any) => {
+                            const isCurrent = state.wallCladding === opt.id;
+                            const priceVal = getItemPriceForModel(opt, state.modelId, config.models);
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => onChange((prev) => ({ ...prev, wallCladding: opt.id }))}
+                                className={`group flex items-center gap-2 p-2 rounded-xl border transition-all cursor-pointer select-none ${
+                                  isCurrent
+                                    ? 'bg-orange-50/50 border-orange-500 ring-1 ring-orange-500/25 shadow-xs'
+                                    : 'bg-gray-50/60 border-gray-200 hover:border-orange-300 hover:bg-orange-50/20'
+                                }`}
+                              >
+                                <span
+                                  className="w-6 h-6 rounded-lg border border-black/15 shrink-0 flex items-center justify-center relative overflow-hidden"
+                                  style={{
+                                    backgroundColor: opt.color || '#8f3822',
+                                    backgroundImage:
+                                      'repeating-linear-gradient(90deg, rgba(255,255,255,0.12) 0px, transparent 2px, rgba(0,0,0,0.22) 4px, rgba(0,0,0,0.22) 6px)',
+                                  }}
+                                >
+                                  {isCurrent && <span className="text-[10px] font-black text-white drop-shadow">✓</span>}
+                                </span>
+                                <div className="min-w-0 text-left">
+                                  <div className="text-[10px] font-bold text-gray-900 truncate leading-tight">
+                                    {opt.name}
+                                  </div>
+                                  <div className="text-[9px] font-mono text-gray-500 truncate">
+                                    {priceVal === 0
+                                      ? 'Included'
+                                      : formatCurrency(priceVal * markupFactor, config.currency, { showPlus: true, ratesMap: config.exchangeRates })}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                ) : (
+                  /* Quick 12-Design Factory Catalog Swatch Grid (Expandable / Cabin Series) */
+                  <div className="bg-white border border-gray-200/90 rounded-2xl p-3.5 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-orange-600" />
+                        <span className="text-xs font-bold text-gray-950">
+                          12 Official Factory Exterior Designs
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold text-orange-800 bg-orange-100/90 border border-orange-200 px-2 py-0.5 rounded-full">
+                        Spec Sheet Catalog (12)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {factory12WallOptions.map((opt: any) => {
+                        const isCurrent = state.wallCladding === opt.id;
+                        const englishName = opt.name.split(' (')[0];
+                        const isWood = opt.id === 'wenge' || opt.id === 'big-eye-wood' || opt.id === 'pine-knot';
+                        const isBrick = opt.id === 'multi-color-brick' || opt.id === 'golden-buff-brick' || opt.id === 'classic-red-brick' || opt.id === 'antique-blue-brick';
+                        const isStone = opt.id === 'culture-stone' || opt.id === 'ancient-wall-grey';
+                        const isGreen = opt.id === 'grass-green';
+
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onChange((prev) => ({ ...prev, wallCladding: opt.id }))}
+                            className={`group flex flex-col items-center gap-1.5 p-2 rounded-2xl border transition-all cursor-pointer select-none active:scale-[0.98] ${
+                              isCurrent
+                                ? 'bg-orange-50/50 border-orange-500 ring-2 ring-orange-500/25 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-orange-300 hover:bg-orange-50/20 shadow-2xs'
+                            }`}
+                            title={`${englishName} — ${getItemPriceForModel(opt, state.modelId, config.models) === 0 ? 'Included' : formatCurrency(getItemPriceForModel(opt, state.modelId, config.models) * markupFactor, config.currency, { ratesMap: config.exchangeRates })}`}
+                          >
+                            <span
+                              className="w-10 h-10 rounded-xl border border-black/15 shadow-2xs shrink-0 flex items-center justify-center relative overflow-hidden transition-transform group-hover:scale-105"
+                              style={{ backgroundColor: opt.color || '#ccc' }}
+                            >
+                              {/* Realistic Simulated Visual Reliefs */}
+                              {isWood && (
+                                <div className="w-full h-full flex justify-between px-0.5 py-0.5 opacity-60">
+                                  <span className="w-1 h-full bg-black/25 rounded-xs" />
+                                  <span className="w-1 h-full bg-black/25 rounded-xs" />
+                                  <span className="w-1 h-full bg-black/25 rounded-xs" />
+                                </div>
+                              )}
+                              {isBrick && (
+                                <div className="absolute inset-0 opacity-40 bg-[repeating-linear-gradient(0deg,transparent,transparent_4px,rgba(0,0,0,0.3)_4px,rgba(0,0,0,0.3)_5px)]" />
+                              )}
+                              {isStone && (
+                                <div className="absolute inset-0 opacity-45 bg-[radial-gradient(#000_1px,transparent_1px)] [background-size:4px_4px]" />
+                              )}
+                              {isGreen && (
+                                <div className="absolute inset-0 opacity-30 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.6),transparent)]" />
+                              )}
+                              {isCurrent && (
+                                <span className="text-xs font-black text-white z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                                  ✓
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-[10px] font-bold text-gray-900 truncate w-full text-center leading-tight tracking-tight">
+                              {englishName}
+                            </span>
+                            <span
+                              className={`text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded-full transition-colors truncate max-w-full ${
+                                isCurrent
+                                  ? 'bg-orange-600 text-white shadow-2xs'
+                                  : 'bg-gray-100 text-gray-600 group-hover:bg-orange-100/80 group-hover:text-orange-900'
+                              }`}
+                            >
+                              {getItemPriceForModel(opt, state.modelId, config.models) === 0
+                                ? 'Included'
+                                : formatCurrency(getItemPriceForModel(opt, state.modelId, config.models) * markupFactor, config.currency, { showPlus: true, ratesMap: config.exchangeRates })}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Sub-category Filter: Exterior */}
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                  {[
-                    { id: 'all', label: 'All 12 Designs' },
-                    { id: 'Factory 12 Catalog', label: '⭐ Factory 12 Catalog' },
-                    { id: 'Wood Grain', label: '🪵 Timber Finishes' },
-                    { id: 'Carved Masonry', label: '🏛️ Carved Slate' },
-                    { id: 'Brick Masonry', label: '🧱 Brick & Stone' },
-                    { id: 'Color Steel Plate', label: '⚡ Solid Color Steel' },
-                    { id: 'Aerospace Shell', label: '🚀 Aerospace Shell' },
-                  ].map((cat) => {
+                  {(isShippingContainer
+                    ? [
+                        { id: 'all', label: 'All Exterior Finishes' },
+                        { id: 'Container Wrap', label: '🎨 Brand Wrap' },
+                        { id: 'Container Fluted', label: '🪵 Container Fluted' },
+                        { id: 'Container Steel', label: '🚢 Container Steel' },
+                        { id: 'Factory 12 Catalog', label: '⭐ Factory 12 Catalog' },
+                        { id: 'Wood Grain', label: '🌲 Timber Finishes' },
+                        { id: 'Carved Masonry', label: '🏛️ Carved Slate' },
+                        { id: 'Brick Masonry', label: '🧱 Brick & Stone' },
+                        { id: 'Color Steel Plate', label: '⚡ Solid Color Steel' },
+                        { id: 'Aerospace Shell', label: '🚀 Aerospace Shell' },
+                      ]
+                    : [
+                        { id: 'all', label: 'All Exterior Finishes' },
+                        { id: 'Factory 12 Catalog', label: '⭐ Factory 12 Catalog' },
+                        { id: 'Container Fluted', label: '🪵 Container Fluted' },
+                        { id: 'Container Steel', label: '🚢 Container Steel' },
+                        { id: 'Wood Grain', label: '🌲 Timber Finishes' },
+                        { id: 'Carved Masonry', label: '🏛️ Carved Slate' },
+                        { id: 'Brick Masonry', label: '🧱 Brick & Stone' },
+                        { id: 'Color Steel Plate', label: '⚡ Solid Color Steel' },
+                        { id: 'Aerospace Shell', label: '🚀 Aerospace Shell' },
+                      ]
+                  ).map((cat) => {
                     const isSelected = wallSubFilter === cat.id;
                     return (
                       <button
@@ -2370,7 +2857,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                   {filteredWallOptions.map((opt: any) => {
                     const isSelected = state.wallCladding === opt.id;
                     const englishName = opt.name.split(' (')[0];
-                    const chineseName = opt.name.includes('(') ? opt.name.match(/\((.*?)\)/)?.[1] : '';
+                    const isFlutedSwatch = opt.category === 'Container Fluted' || String(opt.id).startsWith('fluted-');
 
                     return (
                       <button
@@ -2388,9 +2875,24 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                           <div className="flex items-center gap-2.5">
                             <span
                               className="w-8 h-8 rounded-lg border border-black/15 shrink-0 shadow-xs relative overflow-hidden flex items-center justify-center"
-                              style={{ backgroundColor: opt.color || '#ccc' }}
+                              style={{
+                                backgroundColor: opt.color || '#ccc',
+                                ...(isFlutedSwatch
+                                  ? {
+                                      backgroundImage:
+                                        'repeating-linear-gradient(90deg, rgba(255,255,255,0.18) 0px, transparent 1.5px, rgba(0,0,0,0.45) 4px, rgba(0,0,0,0.45) 5.5px)',
+                                    }
+                                  : {}),
+                              }}
                             >
-                              {isSelected && (
+                              {opt.image && (
+                                <img
+                                  src={opt.image}
+                                  alt={englishName}
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                              {isSelected && !opt.image && (
                                 <span className="text-[10px] text-white font-bold drop-shadow">✓</span>
                               )}
                             </span>
@@ -2729,11 +3231,12 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
             availableBathroomDoorOptions[0];
 
           const windowCost = getItemPriceForModel(activeWindowOpt, state.modelId, config.models);
+          const containerWindowsCost = getContainerWindowsExtraCost(state);
           const entranceCost = getItemPriceForModel(activeEntranceOpt, state.modelId, config.models);
           const roomDoorCost = getItemPriceForModel(activeRoomDoorOpt, state.modelId, config.models);
           const bathDoorCost = getItemPriceForModel(activeBathDoorOpt, state.modelId, config.models);
           const totalDoorsWindowsUpgradeCost =
-            (windowCost + entranceCost + roomDoorCost + bathDoorCost) * markupFactor;
+            (windowCost + containerWindowsCost + entranceCost + roomDoorCost + bathDoorCost) * markupFactor;
 
           const cycleSelection = (
             list: any[],
@@ -3121,13 +3624,232 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
 
               {/* 1. PERIMETER WINDOWS LIST */}
               {(glazingSubFilter === 'all' || glazingSubFilter === 'Windows') && (
-                <div className="space-y-2.5">
+                <div className="space-y-3">
+                  {/* Dedicated Shipping Container Front / Back / Side Per-Window Size Selector */}
+                  {(currentModel?.series === 'shipping-container' ||
+                    state.modelId.includes('shipping-container')) && (() => {
+                    const isCont40 = state.modelId.includes('40ft');
+                    const resolvedWindows = resolveContainerWindowsConfig(state);
+                    const hasInteriorBuilt = true;
+
+                    const setContainerWinSize = (
+                      slotKey: ContainerWindowSlotKey,
+                      size: ContainerWindowSize,
+                      wall: 'front' | 'back' | 'side'
+                    ) => {
+                      onChange((prev) => {
+                        const baseResolved = resolveContainerWindowsConfig(prev);
+                        return {
+                          ...prev,
+                          containerWindows: {
+                            ...baseResolved,
+                            [slotKey]: size,
+                          },
+                        };
+                      });
+                      if (cutawayMode && onCutawayToggle) onCutawayToggle(false);
+                      if (onPerspectiveChange) {
+                        if (wall === 'front') onPerspectiveChange('front-elevation');
+                        else if (slotKey === 'sideRight') onPerspectiveChange('side-elevation');
+                        else onPerspectiveChange('rear-3-4');
+                      }
+                    };
+
+                    const wallGroups: Array<{
+                      wall: 'front' | 'back' | 'side';
+                      title: string;
+                      subtitle: string;
+                      badge: string;
+                    }> = [
+                      {
+                        wall: 'front',
+                        title: 'Front Wall Windows (+Z)',
+                        subtitle: 'Slim full-height 700×1920 outer windows included (40ft center 500×900) · white frames',
+                        badge: 'FRONT +Z',
+                      },
+                      {
+                        wall: 'back',
+                        title: 'Back Wall Windows (-Z)',
+                        subtitle: 'Rear bedroom & horizontal kitchen vent windows included · resize or toggle per opening',
+                        badge: 'BACK -Z',
+                      },
+                      {
+                        wall: 'side',
+                        title: 'Side End Wall Windows (-X / +X)',
+                        subtitle: 'Full glazed cargo-end window (+X) included & optional west end bedroom window (-X)',
+                        badge: 'SIDES',
+                      },
+                    ];
+
+                    return (
+                      <div className="rounded-2xl border border-sky-200 bg-sky-50/40 p-3 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[11px] font-black uppercase tracking-wider text-sky-900">
+                              Container Windows &amp; Individual Sizes
+                            </div>
+                            <p className="text-[10px] text-gray-600 mt-0.5 leading-snug">
+                              Enable front, back, or side windows and choose exact millimeter dimensions for each opening.
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-white border border-sky-200 text-sky-800 shrink-0">
+                            {containerWindowsCost === 0
+                              ? 'Included'
+                              : formatCurrency(containerWindowsCost * markupFactor, config.currency, {
+                                  showPlus: true,
+                                  ratesMap: config.exchangeRates,
+                                })}
+                          </span>
+                        </div>
+
+                        {/* Quick Camera Angle Buttons for All Container Sides */}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (cutawayMode && onCutawayToggle) onCutawayToggle(false);
+                              if (onPerspectiveChange) onPerspectiveChange('front-elevation');
+                            }}
+                            className="py-1 px-2 rounded-lg bg-white hover:bg-sky-50 border border-sky-200 text-[10px] font-bold text-gray-800 cursor-pointer"
+                          >
+                            Front (+Z)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (cutawayMode && onCutawayToggle) onCutawayToggle(false);
+                              if (onPerspectiveChange) onPerspectiveChange('rear-3-4');
+                            }}
+                            className="py-1 px-2 rounded-lg bg-white hover:bg-sky-50 border border-sky-200 text-[10px] font-bold text-gray-800 cursor-pointer"
+                          >
+                            Back &amp; Left Side
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (cutawayMode && onCutawayToggle) onCutawayToggle(false);
+                              if (onPerspectiveChange) onPerspectiveChange('side-elevation');
+                            }}
+                            className="py-1 px-2 rounded-lg bg-white hover:bg-sky-50 border border-sky-200 text-[10px] font-bold text-gray-800 cursor-pointer"
+                          >
+                            Cargo Side (+X)
+                          </button>
+                        </div>
+
+                        {wallGroups.map((grp) => {
+                          const slots = CONTAINER_WINDOW_SLOTS.filter(
+                            (s) => s.wall === grp.wall && (!s.only40ft || isCont40)
+                          );
+                          return (
+                            <div
+                              key={grp.wall}
+                              className="rounded-xl bg-white border border-gray-200/90 p-2.5 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-[11px] font-extrabold text-gray-900">
+                                    {grp.title}
+                                  </div>
+                                  <div className="text-[9.5px] text-gray-500">{grp.subtitle}</div>
+                                </div>
+                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 shrink-0">
+                                  {grp.badge}
+                                </span>
+                              </div>
+
+                              <div className="space-y-2">
+                                {slots.map((slot) => {
+                                  const activeSize = resolvedWindows[slot.key] || 'none';
+                                  const activeSpec =
+                                    CONTAINER_WINDOW_SIZE_OPTIONS.find((o) => o.id === activeSize) ||
+                                    CONTAINER_WINDOW_SIZE_OPTIONS[0];
+                                  return (
+                                    <div
+                                      key={slot.key}
+                                      className="p-2 rounded-lg bg-gray-50/90 border border-gray-200/80 space-y-1.5"
+                                    >
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <div className="min-w-0">
+                                          <div className="text-[11px] font-bold text-gray-900 truncate">
+                                            {slot.label}
+                                          </div>
+                                          <div className="text-[9.5px] text-gray-500">
+                                            {isCont40 ? slot.zoneHint40ft : slot.zoneHint20ft}
+                                          </div>
+                                        </div>
+                                        <span className="text-[9.5px] font-mono font-bold text-sky-800 shrink-0">
+                                          {slot.wall === 'front' && activeSpec.widthM > 0
+                                            ? `${Math.round(activeSpec.widthM * 500)} × ${Math.round(activeSpec.heightM * 1000)} mm`
+                                            : activeSpec.dimensionsLabel}
+                                        </span>
+                                      </div>
+
+                                      <div className="grid grid-cols-5 gap-1">
+                                        {CONTAINER_WINDOW_SIZE_OPTIONS.map((szOpt) => {
+                                          const isChosen = activeSize === szOpt.id;
+                                          const includedCredit =
+                                            slot.key === 'frontLeft' ||
+                                            slot.key === 'frontRight' ||
+                                            slot.key === 'sideRight'
+                                              ? 780
+                                              : slot.key === 'frontCenter' ||
+                                                slot.key === 'backLeft' ||
+                                                (slot.key === 'backRight' && isCont40)
+                                              ? 380
+                                              : slot.key === 'backCenter' ||
+                                                (slot.key === 'backRight' && !isCont40)
+                                              ? 220
+                                              : 0;
+                                          const deltaPrice = Math.max(0, szOpt.price - includedCredit);
+                                          return (
+                                            <button
+                                              key={szOpt.id}
+                                              type="button"
+                                              onClick={() =>
+                                                setContainerWinSize(slot.key, szOpt.id, grp.wall)
+                                              }
+                                              className={`py-1 px-1 rounded-md text-center border transition-all cursor-pointer flex flex-col items-center justify-center leading-tight ${
+                                                isChosen
+                                                  ? 'bg-sky-700 text-white border-sky-800 shadow-xs'
+                                                  : 'bg-white hover:bg-sky-50 text-gray-700 border-gray-200'
+                                              }`}
+                                              title={`${szOpt.name} (${szOpt.dimensionsLabel})`}
+                                            >
+                                              <span className="text-[9px] font-extrabold">
+                                                {szOpt.shortLabel}
+                                              </span>
+                                              <span
+                                                className={`text-[8px] font-mono ${
+                                                  isChosen ? 'text-sky-100' : 'text-gray-500'
+                                                }`}
+                                              >
+                                                {szOpt.id === 'none'
+                                                  ? 'Off'
+                                                  : deltaPrice === 0
+                                                  ? 'Incl.'
+                                                  : `+${Math.round(deltaPrice)}`}
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
                   <div className="flex items-center justify-between px-1">
                     <span className="text-[11px] font-black uppercase tracking-wider text-sky-800">
-                      1. Perimeter Windows ({windowOptionsOnly.length})
+                      1. Perimeter Window Frame Style ({windowOptionsOnly.length})
                     </span>
                     <span className="text-[10px] font-semibold text-gray-500">
-                      Front, Side &amp; Rear Windows
+                      Applies Across All Active Windows
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-2.5">
@@ -3138,6 +3860,98 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                         () => onChange((prev) => ({ ...prev, windowStyle: opt.id })),
                         'sky'
                       )
+                    )}
+                  </div>
+
+                  {/* Quick Window Curtains & Venetian Blinds Picker */}
+                  <div className="p-2.5 rounded-2xl bg-gradient-to-br from-teal-50/70 via-white to-amber-50/40 border border-teal-200/80 space-y-2 mt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm shrink-0">🪟</span>
+                        <span className="text-[11px] font-black uppercase tracking-wider text-teal-950 truncate">
+                          Curtains &amp; Venetian Blinds
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onChange((prev) => ({ ...prev, hasCurtains: !prev.hasCurtains }))}
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                          state.hasCurtains
+                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                            : 'bg-white hover:bg-teal-50 text-teal-800 border border-teal-300'
+                        }`}
+                      >
+                        {state.hasCurtains ? '✓ Added' : '+ Add Curtains'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CURTAIN_STYLE_OPTIONS.map((cOpt) => {
+                        const isSelected = Boolean(state.hasCurtains) && (state.curtainStyle || 'sheer-linen-curtain') === cOpt.id;
+                        return (
+                          <button
+                            key={cOpt.id}
+                            type="button"
+                            onClick={() =>
+                              onChange((prev) => ({
+                                ...prev,
+                                hasCurtains: true,
+                                curtainStyle: cOpt.id as CurtainStyleId,
+                              }))
+                            }
+                            className={`flex items-center gap-2 p-1.5 rounded-xl border text-left transition-all cursor-pointer min-w-0 ${
+                              isSelected
+                                ? 'bg-teal-50 border-teal-500 ring-1 ring-teal-400/40'
+                                : 'bg-white border-gray-200 hover:border-teal-300'
+                            }`}
+                          >
+                            <div className="w-8 h-6 shrink-0 rounded bg-slate-50 border border-gray-200 p-0.5">
+                              <CurtainStyleDiagram
+                                id={cOpt.id}
+                                venetianColor={(state.venetianBlindColor as VenetianBlindColorId) || 'natural-oak'}
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[10.5px] font-bold text-gray-900 truncate">{cOpt.name}</div>
+                              <div className="text-[9px] text-gray-500 truncate">{cOpt.shortLabel}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {state.hasCurtains && state.curtainStyle === 'venetian-blind' && (
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-teal-200/70">
+                        <span className="text-[10px] font-bold text-teal-900">Blind Color:</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {VENETIAN_BLIND_COLORS.map((col) => {
+                            const activeColor = ((state.venetianBlindColor as VenetianBlindColorId) || 'natural-oak') === col.id;
+                            return (
+                              <button
+                                key={col.id}
+                                type="button"
+                                onClick={() =>
+                                  onChange((prev) => ({
+                                    ...prev,
+                                    hasCurtains: true,
+                                    curtainStyle: 'venetian-blind',
+                                    venetianBlindColor: col.id,
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border flex items-center gap-1 cursor-pointer transition-all ${
+                                  activeColor
+                                    ? 'bg-teal-600 text-white border-teal-700'
+                                    : 'bg-white text-gray-700 border-gray-200 hover:border-teal-400'
+                                }`}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border"
+                                  style={{ backgroundColor: col.swatch, borderColor: col.borderSwatch }}
+                                />
+                                <span>{col.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -3840,9 +4654,10 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
             </div>
             )}
 
-            {/* Custom Furniture (Bed & Sofa) Self-Addition Module */}
+            {/* Custom Furniture (Bed, Sofa & Relaxation Chair) Self-Addition Module */}
             {(availableAddons.some((a: any) => a.id === 'hasLuxuryBedSuite') ||
-              availableAddons.some((a: any) => a.id === 'hasLivingSofa')) && (
+              availableAddons.some((a: any) => a.id === 'hasLivingSofa') ||
+              availableAddons.some((a: any) => a.id === 'hasRelaxationChair')) && (
             <div className="bg-gradient-to-br from-indigo-50/70 via-white to-amber-50/60 border border-indigo-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -3853,12 +4668,12 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                   <AddonInfoButton
                     title="Self-Add Furniture (20ft, 30ft, 40ft)"
                     badge="Optional Suite"
-                    description="Beds and designer sofas are optional turnkey packages — add or remove them in 1 click to stage your floor plan."
+                    description="Beds, designer sofas, and relaxation lounge chairs are optional turnkey packages — add or remove them in 1 click to stage your floor plan."
                     footerHint="Click any furniture card to toggle it in the 3D viewer."
                   />
                 </div>
                 <span className="text-[10px] font-mono font-bold bg-white px-2 py-0.5 rounded-full border border-indigo-200 text-indigo-900 shadow-2xs shrink-0 whitespace-nowrap">
-                  {Number(Boolean(state.hasLuxuryBedSuite)) + Number(Boolean(state.hasLivingSofa))}/2 Added
+                  {Number(Boolean(state.hasLuxuryBedSuite)) + Number(Boolean(state.hasLivingSofa)) + Number(Boolean(state.hasRelaxationChair))}/3 Added
                 </span>
               </div>
 
@@ -4026,6 +4841,552 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                             }`}
                           >
                             {state.hasLivingSofa ? '✓ Added' : '+ Add'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Rounded Relaxation Chair Toggle */}
+                {availableAddons.some((a: any) => a.id === 'hasRelaxationChair') && (() => {
+                  const chairAddon = availableAddons.find((a: any) => a.id === 'hasRelaxationChair');
+                  const chairPrice = formatCurrency(
+                    getItemPriceForModel(chairAddon || { price: 480 }, state.modelId, config.models) * markupFactor,
+                    config.currency,
+                    { showPlus: true, ratesMap: config.exchangeRates }
+                  );
+                  return (
+                    <div
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          hasRelaxationChair: !prev.hasRelaxationChair,
+                        }))
+                      }
+                      className={`p-2 rounded-xl border transition-all flex flex-col gap-1.5 cursor-pointer min-w-0 ${
+                        state.hasRelaxationChair
+                          ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-400/30'
+                          : 'bg-white border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                          <span className="text-sm shrink-0">🪑</span>
+                          <span className="text-xs font-bold text-gray-950 leading-snug break-words">Rounded Relaxation Chair</span>
+                          <span className="shrink-0 mt-0.5">
+                            <AddonInfoButton
+                              title="Rounded Relaxation Lounge Chair"
+                              badge="Accent Seating"
+                              priceLabel={chairPrice}
+                              description={
+                                chairAddon?.description ||
+                                'Sculpted 360° swivel rounded boucle cocoon armchair with curved armrests, plush cushion, and throw pillow.'
+                              }
+                              specDetail={chairAddon?.specDetail || '360° swivel plinth + Boucle cocoon shell + Lumbar cushion'}
+                              footerHint="Click card or button to add/remove in 3D view."
+                            />
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold font-mono text-gray-900 shrink-0 whitespace-nowrap">
+                          {chairPrice}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pl-5 min-w-0">
+                        <span className="text-[10px] text-gray-500 leading-snug">
+                          360° swivel cocoon chair &amp; pillow
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onPerspectiveChange && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPerspectiveChange('living-lounge');
+                              }}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 cursor-pointer whitespace-nowrap"
+                              title="Focus 3D camera on seating nook"
+                            >
+                              👁️ 3D
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onChange((prev) => ({
+                                ...prev,
+                                hasRelaxationChair: !prev.hasRelaxationChair,
+                              }));
+                            }}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                              state.hasRelaxationChair
+                                ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                : 'bg-gray-100 hover:bg-rose-50 hover:text-rose-800 text-gray-700 border border-gray-200'
+                            }`}
+                          >
+                            {state.hasRelaxationChair ? '✓ Added' : '+ Add'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+            )}
+
+            {/* Dedicated Space: Curtains & Window Blinds (including Venetian Blind) */}
+            {(() => {
+              const curtainsAddon = availableAddons.find((a: any) => a.id === 'hasCurtains');
+              const curtainsPrice = formatCurrency(
+                getItemPriceForModel(curtainsAddon || { price: 420 }, state.modelId, config.models) * markupFactor,
+                config.currency,
+                { showPlus: true, ratesMap: config.exchangeRates }
+              );
+              const activeCurtainId: CurtainStyleId =
+                (state.curtainStyle as CurtainStyleId) || 'sheer-linen-curtain';
+              const activeCurtainOption =
+                CURTAIN_STYLE_OPTIONS.find((c) => c.id === activeCurtainId) || CURTAIN_STYLE_OPTIONS[0];
+
+              const activeVenetianColorId: VenetianBlindColorId =
+                (state.venetianBlindColor as VenetianBlindColorId) || 'natural-oak';
+              const activeVenetianColorOpt =
+                VENETIAN_BLIND_COLORS.find((v) => v.id === activeVenetianColorId) || VENETIAN_BLIND_COLORS[0];
+
+              return (
+                <div className="bg-gradient-to-br from-teal-50/75 via-white to-amber-50/55 border border-teal-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span className="text-sm shrink-0">🪟</span>
+                      <h4 className="text-[11px] font-black text-gray-950 uppercase tracking-wider truncate">
+                        Curtains &amp; Window Blinds
+                      </h4>
+                      <AddonInfoButton
+                        title="Architectural Curtains & Venetian Blinds"
+                        badge="Window Treatments"
+                        priceLabel={curtainsPrice}
+                        description="Custom-fitted interior window treatments sized cleanly to every window aperture. Choose from Sheer Linen Curtains, Venetian Blind (tilting horizontal slats in White, Natural Oak, Walnut, or Charcoal), Blackout Thermal Curtains, Dual-Track Sheer + Blackout, or Roman Fold Linen Shades."
+                        specDetail={activeCurtainOption.specDetail}
+                        footerHint="Pick any curtain or blind style below to preview it inside your 3D home."
+                      />
+                    </div>
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border shadow-2xs shrink-0 whitespace-nowrap ${
+                        state.hasCurtains
+                          ? 'bg-teal-600 text-white border-teal-700'
+                          : 'bg-white text-teal-900 border-teal-200'
+                      }`}
+                    >
+                      {state.hasCurtains
+                        ? `✓ ${activeCurtainId === 'venetian-blind' ? `Venetian (${activeVenetianColorOpt.name})` : activeCurtainOption.shortLabel}`
+                        : 'Optional · 5 Styles'}
+                    </span>
+                  </div>
+
+                  {/* Master Add/Remove Curtain Package Header Card */}
+                  <div
+                    onClick={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        hasCurtains: !prev.hasCurtains,
+                      }))
+                    }
+                    className={`p-2 rounded-xl border transition-all flex flex-col gap-1.5 cursor-pointer min-w-0 ${
+                      state.hasCurtains
+                        ? 'bg-teal-50/85 border-teal-300 ring-1 ring-teal-400/30'
+                        : 'bg-white border-gray-200 hover:border-teal-300'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <div className="w-9 h-7 rounded-lg bg-slate-50 border border-gray-200 p-0.5 shrink-0">
+                          <CurtainStyleDiagram id={activeCurtainOption.id} venetianColor={activeVenetianColorId} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-gray-950 leading-snug break-words">
+                            {state.hasCurtains
+                              ? `${activeCurtainOption.name}${activeCurtainId === 'venetian-blind' ? ` · ${activeVenetianColorOpt.name}` : ''} Package`
+                              : 'Window Curtains & Venetian Blinds'}
+                          </div>
+                          <div className="text-[10px] text-gray-500 leading-snug">
+                            {state.hasCurtains
+                              ? activeCurtainOption.subtitle
+                              : 'Select a curtain style or Venetian Blind below'}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold font-mono text-gray-900 shrink-0 whitespace-nowrap">
+                        {curtainsPrice}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pl-1 min-w-0">
+                      <span className="text-[10px] text-gray-500 truncate">
+                        Fitted across all active perimeter windows
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onPerspectiveChange && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!state.hasCurtains) {
+                                onChange((prev) => ({ ...prev, hasCurtains: true }));
+                              }
+                              onPerspectiveChange('living-lounge');
+                            }}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 cursor-pointer whitespace-nowrap"
+                            title="Focus 3D camera on interior windows & curtains"
+                          >
+                            👁️ 3D
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChange((prev) => ({
+                              ...prev,
+                              hasCurtains: !prev.hasCurtains,
+                            }));
+                          }}
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                            state.hasCurtains
+                              ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                              : 'bg-gray-100 hover:bg-teal-50 hover:text-teal-800 text-gray-700 border border-gray-200'
+                          }`}
+                        >
+                          {state.hasCurtains ? '✓ Added' : '+ Add'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Interactive Curtain & Venetian Blind Style List */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-900">
+                        Choose Curtain / Blind Type ({CURTAIN_STYLE_OPTIONS.length})
+                      </span>
+                      <span className="text-[9.5px] font-medium text-gray-500">
+                        Includes Venetian Blind
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {CURTAIN_STYLE_OPTIONS.map((cOpt) => {
+                        const isStyleSelected = activeCurtainId === cOpt.id;
+                        const isStyleActive = Boolean(state.hasCurtains) && isStyleSelected;
+                        const isVenetian = cOpt.id === 'venetian-blind';
+                        const swatchBg = isVenetian ? activeVenetianColorOpt.swatch : cOpt.swatchPrimary;
+                        return (
+                          <button
+                            key={cOpt.id}
+                            type="button"
+                            onClick={() =>
+                              onChange((prev) => ({
+                                ...prev,
+                                hasCurtains: true,
+                                curtainStyle: cOpt.id as CurtainStyleId,
+                              }))
+                            }
+                            className={`w-full p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 cursor-pointer min-w-0 ${
+                              isStyleActive
+                                ? 'bg-teal-50 border-teal-500 ring-1 ring-teal-400/40 shadow-2xs'
+                                : isStyleSelected
+                                ? 'bg-white border-teal-300 hover:border-teal-400'
+                                : 'bg-white border-gray-200 hover:border-teal-300 hover:bg-teal-50/20'
+                            }`}
+                          >
+                            <div className="w-full flex items-center justify-between gap-2 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <div className="w-9 h-7 rounded-lg bg-slate-50 border border-gray-200 p-0.5 shrink-0">
+                                  <CurtainStyleDiagram id={cOpt.id} venetianColor={activeVenetianColorId} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-[11px] font-bold text-gray-950 truncate">
+                                      {cOpt.name}
+                                    </span>
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                      style={{ backgroundColor: swatchBg }}
+                                      title={isVenetian ? activeVenetianColorOpt.name : cOpt.name}
+                                    />
+                                  </div>
+                                  <div className="text-[9.5px] text-gray-500 truncate">
+                                    {isVenetian ? `${activeVenetianColorOpt.name} Slats · ${cOpt.subtitle}` : cOpt.subtitle}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
+                                  isStyleActive
+                                    ? 'bg-teal-600 text-white'
+                                    : 'bg-gray-100 text-gray-600 border border-gray-200'
+                                }`}
+                              >
+                                {isStyleActive ? '✓ Active' : 'Select'}
+                              </span>
+                            </div>
+
+                            {isVenetian && (
+                              <div
+                                className="w-full flex items-center justify-between gap-1.5 pt-1.5 border-t border-gray-200/80 pl-1"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span className="text-[9.5px] font-bold text-gray-600 shrink-0">
+                                  Finish Color:
+                                </span>
+                                <div className="flex items-center gap-1 flex-wrap justify-end">
+                                  {VENETIAN_BLIND_COLORS.map((col) => {
+                                    const isColActive = activeVenetianColorId === col.id;
+                                    return (
+                                      <span
+                                        key={col.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onChange((prev) => ({
+                                            ...prev,
+                                            hasCurtains: true,
+                                            curtainStyle: 'venetian-blind',
+                                            venetianBlindColor: col.id,
+                                          }));
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            onChange((prev) => ({
+                                              ...prev,
+                                              hasCurtains: true,
+                                              curtainStyle: 'venetian-blind',
+                                              venetianBlindColor: col.id,
+                                            }));
+                                          }
+                                        }}
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border transition-all cursor-pointer ${
+                                          isColActive
+                                            ? 'bg-teal-600 text-white border-teal-700 shadow-2xs'
+                                            : 'bg-white text-gray-700 border-gray-300 hover:border-teal-400'
+                                        }`}
+                                        title={`Change Venetian Blind color to ${col.name}`}
+                                      >
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border shrink-0"
+                                          style={{
+                                            backgroundColor: col.swatch,
+                                            borderColor: col.borderSwatch,
+                                          }}
+                                        />
+                                        <span>{col.name}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Self-Add Outdoor Living (Patio Deck & Aluminum Pergola) */}
+            {(availableAddons.some((a: any) => a.id === 'hasPatioDeck') ||
+              availableAddons.some((a: any) => a.id === 'hasExteriorPergolaDeck')) && (
+            <div className="bg-gradient-to-br from-emerald-50/60 via-white to-amber-50/50 border border-emerald-200/90 rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-sm shrink-0">🪵🌿</span>
+                  <h4 className="text-[11px] font-black text-gray-950 uppercase tracking-wider truncate">
+                    Self-Add Outdoor Living
+                  </h4>
+                  <AddonInfoButton
+                    title="Optional Outdoor Patio & Pergola"
+                    badge="Optional Add-ons"
+                    description="Not included by default. Add the composite patio deck, the louvered aluminum pergola, or both together to build your outdoor entrance."
+                    footerHint="Toggle each outdoor structure independently below."
+                  />
+                </div>
+                <span className="text-[10px] font-mono font-bold bg-white px-2 py-0.5 rounded-full border border-emerald-200 text-emerald-900 shadow-2xs shrink-0 whitespace-nowrap">
+                  {Number(Boolean(state.hasPatioDeck)) + Number(Boolean(state.hasExteriorPergolaDeck))}/2 Added
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-1.5">
+                {availableAddons.some((a: any) => a.id === 'hasPatioDeck') && (() => {
+                  const patioAddon = availableAddons.find((a: any) => a.id === 'hasPatioDeck');
+                  const patioPrice = formatCurrency(
+                    getItemPriceForModel(patioAddon || { price: 1900 }, state.modelId, config.models) * markupFactor,
+                    config.currency,
+                    { showPlus: true, ratesMap: config.exchangeRates }
+                  );
+                  return (
+                    <div
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          hasPatioDeck: !prev.hasPatioDeck,
+                        }))
+                      }
+                      className={`p-2 rounded-xl border transition-all flex flex-col gap-1.5 cursor-pointer min-w-0 ${
+                        state.hasPatioDeck
+                          ? 'bg-emerald-50/80 border-emerald-300 ring-1 ring-emerald-400/30'
+                          : 'bg-white border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                          <span className="text-sm shrink-0">🪵</span>
+                          <span className="text-xs font-bold text-gray-950 leading-snug break-words">Composite Patio Deck</span>
+                          <span className="shrink-0 mt-0.5">
+                            <AddonInfoButton
+                              title="Composite Patio Deck & Lounge"
+                              badge="Outdoor Patio"
+                              priceLabel={patioPrice}
+                              description={
+                                patioAddon?.description ||
+                                'Optional front composite deck platform with concrete leveling piers, entry steps, tempered glass balustrade, and outdoor lounge seating.'
+                              }
+                              specDetail={patioAddon?.specDetail || 'WPC decking + Entry steps + Glass rail + Lounge'}
+                              footerHint="Click card or button to toggle patio deck."
+                            />
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold font-mono text-gray-900 shrink-0 whitespace-nowrap">
+                          {patioPrice}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pl-5 min-w-0">
+                        <span className="text-[10px] text-gray-500 leading-snug">
+                          WPC planks, steps, glass rail &amp; lounge chairs
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onPerspectiveChange && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!state.hasPatioDeck) {
+                                  onChange((prev) => ({ ...prev, hasPatioDeck: true }));
+                                }
+                                onPerspectiveChange('exterior-iso');
+                              }}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 cursor-pointer whitespace-nowrap"
+                              title="Focus 3D camera on patio deck"
+                            >
+                              👁️ 3D
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onChange((prev) => ({
+                                ...prev,
+                                hasPatioDeck: !prev.hasPatioDeck,
+                              }));
+                            }}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                              state.hasPatioDeck
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-gray-100 hover:bg-emerald-50 hover:text-emerald-700 text-gray-700 border border-gray-200'
+                            }`}
+                          >
+                            {state.hasPatioDeck ? '✓ Added' : '+ Add'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {availableAddons.some((a: any) => a.id === 'hasExteriorPergolaDeck') && (() => {
+                  const pergolaAddon = availableAddons.find((a: any) => a.id === 'hasExteriorPergolaDeck');
+                  const pergolaPrice = formatCurrency(
+                    getItemPriceForModel(pergolaAddon || { price: 2100 }, state.modelId, config.models) * markupFactor,
+                    config.currency,
+                    { showPlus: true, ratesMap: config.exchangeRates }
+                  );
+                  return (
+                    <div
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          hasExteriorPergolaDeck: !prev.hasExteriorPergolaDeck,
+                        }))
+                      }
+                      className={`p-2 rounded-xl border transition-all flex flex-col gap-1.5 cursor-pointer min-w-0 ${
+                        state.hasExteriorPergolaDeck
+                          ? 'bg-emerald-50/80 border-emerald-300 ring-1 ring-emerald-400/30'
+                          : 'bg-white border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                          <span className="text-sm shrink-0">🌿</span>
+                          <span className="text-xs font-bold text-gray-950 leading-snug break-words">Aluminum Louvered Pergola</span>
+                          <span className="shrink-0 mt-0.5">
+                            <AddonInfoButton
+                              title="Aluminum Louvered Pergola"
+                              badge="Outdoor Shade"
+                              priceLabel={pergolaPrice}
+                              description={
+                                pergolaAddon?.description ||
+                                'Optional powder-coated aluminum pergola canopy with structural posts, box beams, perimeter warm LEDs, and sun-shading louvers.'
+                              }
+                              specDetail={pergolaAddon?.specDetail || 'Aluminum posts + Box beams + Sun louvers + LEDs'}
+                              footerHint="Click card or button to toggle pergola."
+                            />
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold font-mono text-gray-900 shrink-0 whitespace-nowrap">
+                          {pergolaPrice}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pl-5 min-w-0">
+                        <span className="text-[10px] text-gray-500 leading-snug">
+                          Aluminum posts, overhead louvers &amp; warm LEDs
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onPerspectiveChange && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!state.hasExteriorPergolaDeck) {
+                                  onChange((prev) => ({ ...prev, hasExteriorPergolaDeck: true }));
+                                }
+                                onPerspectiveChange('exterior-iso');
+                              }}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 cursor-pointer whitespace-nowrap"
+                              title="Focus 3D camera on pergola"
+                            >
+                              👁️ 3D
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onChange((prev) => ({
+                                ...prev,
+                                hasExteriorPergolaDeck: !prev.hasExteriorPergolaDeck,
+                              }));
+                            }}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full cursor-pointer transition-all whitespace-nowrap ${
+                              state.hasExteriorPergolaDeck
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-gray-100 hover:bg-emerald-50 hover:text-emerald-700 text-gray-700 border border-gray-200'
+                            }`}
+                          >
+                            {state.hasExteriorPergolaDeck ? '✓ Added' : '+ Add'}
                           </button>
                         </div>
                       </div>
@@ -4291,6 +5652,11 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = React.memo(({
                                     } else if (addon.id === 'hasExteriorPergolaDeck') {
                                       if (!isChecked) {
                                         onChange((prev) => ({ ...prev, hasExteriorPergolaDeck: true }));
+                                      }
+                                      onPerspectiveChange('exterior-iso');
+                                    } else if (addon.id === 'hasPatioDeck') {
+                                      if (!isChecked) {
+                                        onChange((prev) => ({ ...prev, hasPatioDeck: true }));
                                       }
                                       onPerspectiveChange('exterior-iso');
                                     } else if (addon.id === 'hasLuxuryBathPod') {

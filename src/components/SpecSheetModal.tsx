@@ -14,6 +14,8 @@ import {
   ROOF_OPTIONS,
   MODULAR_ADDONS,
   FLOOR_PLAN_OPTIONS,
+  CURTAIN_STYLE_OPTIONS,
+  VENETIAN_BLIND_COLORS,
 } from '../data/options';
 import {
   X,
@@ -87,10 +89,16 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
     mId.includes('fast-assembly') ||
     mName.includes('folding');
 
+  const isShippingContainer =
+    currentModel?.series === 'shipping-container' ||
+    mId.includes('shipping-container') ||
+    mName.includes('shipping container');
+
   const isExpandableHouse =
     !isAppleCabin &&
     !isSpaceCapsule &&
     !isFolding &&
+    !isShippingContainer &&
     (currentModel?.series === 'expandable' ||
       mId === 'expandable-10ft' ||
       mId === 'expandable-20ft' ||
@@ -100,7 +108,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
       mName.includes('expandable'));
 
   const is40ft =
-    isExpandableHouse &&
+    (isExpandableHouse || isShippingContainer) &&
     (mId.includes('40ft') || mName.includes('40ft') || (currentModel?.dimensions?.lengthFt || 0) >= 35);
   const is30ft =
     isExpandableHouse &&
@@ -109,15 +117,18 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
   const is10ft =
     isExpandableHouse &&
     (mId.includes('10ft') || mName.includes('10ft') || (currentModel?.dimensions?.lengthFt || 0) <= 15);
-  const is20ft = isExpandableHouse && !is30ft && !is40ft && !is10ft;
+  const is20ft = (isExpandableHouse || isShippingContainer) && !is30ft && !is40ft && !is10ft;
 
   // Selected floor plan resolution
   const floorPlanList =
     config.floorPlanOptions && config.floorPlanOptions.length > 0
       ? config.floorPlanOptions
       : FLOOR_PLAN_OPTIONS;
-  const floorPlanOpt = isExpandableHouse
-    ? floorPlanList.find((f: any) => f.id === state.floorPlan) || floorPlanList[0]
+  const floorPlanOpt = (isExpandableHouse || isShippingContainer)
+    ? floorPlanList.find((f: any) => f.id === state.floorPlan) ||
+      (isShippingContainer
+        ? floorPlanList.find((f: any) => f.id === 'container-base-shell')
+        : floorPlanList[0])
     : null;
   const floorPlanPrice = floorPlanOpt
     ? getItemPriceForModel(floorPlanOpt, state.modelId, config.models)
@@ -289,7 +300,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
             </div>
 
             {/* SELECTED FLOOR PLAN OR MODEL CONFIGURATION CALLOUT BANNER */}
-            {isExpandableHouse && floorPlanOpt ? (
+            {(isExpandableHouse || isShippingContainer) && floorPlanOpt ? (
               <div className="mt-4 p-3.5 bg-blue-50/80 rounded-2xl border border-blue-200 flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
@@ -298,14 +309,16 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-[10px] font-black uppercase tracking-wider text-blue-800 bg-blue-100/80 px-2 py-0.5 rounded-md font-mono">
-                        Selected Floor Plan
+                        {isShippingContainer ? 'ISO Shipping Container Layout' : 'Selected Floor Plan'}
                       </span>
                       <span className="text-sm font-extrabold text-blue-950">
                         {floorPlanOpt.name}
                       </span>
                     </div>
                     <div className="text-xs text-blue-900/80 font-medium mt-0.5">
-                      {floorPlanOpt.tagline} • {floorPlanOpt.bedrooms} Bed, {floorPlanOpt.bathrooms} Bath, {floorPlanOpt.livingRooms} Living Lounge
+                      {floorPlanOpt.bedrooms === 0
+                        ? `${floorPlanOpt.tagline} • Base Open Corten Cargo Shell`
+                        : `${floorPlanOpt.tagline} • ${floorPlanOpt.bedrooms} Bed, ${floorPlanOpt.bathrooms} Bath, ${floorPlanOpt.livingRooms} Living Lounge`}
                     </div>
                   </div>
                 </div>
@@ -315,7 +328,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                     Conditioned Space: {currentModel.sqft} sq ft ({currentModel.areaM2 || Math.round(currentModel.sqft * 0.0929)} m²)
                   </div>
                   <div className="text-[10px] text-blue-700 font-medium font-mono">
-                    {floorPlanPrice === 0 ? 'Standard Included Floor Plan' : `Factory Plan Option (+${formatCurrency(floorPlanPrice * markupFactor, config.currency, { ratesMap: config.exchangeRates })})`}
+                    {floorPlanPrice === 0 ? 'Standard Included Base Option' : `Factory Fitout Option (+${formatCurrency(floorPlanPrice * markupFactor, config.currency, { ratesMap: config.exchangeRates })})`}
                   </div>
                 </div>
               </div>
@@ -427,7 +440,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
             </div>
 
             {/* HIGH-FIDELITY ARCHITECTURAL FLOOR PLAN PRESENTATION FOR THE CONFIGURED MODEL */}
-            {isExpandableHouse && floorPlanOpt ? (
+            {(isExpandableHouse || isShippingContainer) && floorPlanOpt ? (
               <div className="bg-[#FAF7F2] p-4 sm:p-6 rounded-3xl border-2 border-amber-300 shadow-sm space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-amber-200/80 flex-wrap gap-2">
                   <div className="flex items-center gap-2.5">
@@ -436,7 +449,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                     </div>
                     <div>
                       <span className="text-[10px] font-black uppercase tracking-wider text-orange-700 bg-orange-100/90 px-2 py-0.5 rounded-md font-mono">
-                        Expandable House Floor Plan • Active Selection
+                        {isShippingContainer ? 'ISO Shipping Container Blueprint • Active Selection' : 'Expandable House Floor Plan • Active Selection'}
                       </span>
                       <h3 className="text-sm sm:text-base font-extrabold text-gray-950 mt-0.5">
                         {floorPlanOpt.name} ({currentModel.name})
@@ -451,7 +464,7 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                   </div>
                 </div>
 
-                {/* Actual Expandable House Floor Plan Architectural SVG */}
+                {/* Actual Expandable / Shipping Container House Floor Plan Architectural SVG */}
                 <FloorPlanDiagram
                   planId={floorPlanOpt.id}
                   modelId={state.modelId}
@@ -670,7 +683,15 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                 </div>
 
                 <FloorPlanDiagram
+                  planId={state.floorPlan}
                   modelId={state.modelId}
+                  hasWardrobe={Boolean(state.hasWardrobe)}
+                  hasTvConsole={Boolean(state.hasTvConsole)}
+                  hasKitchenette={Boolean(state.hasKitchenetteModule)}
+                  hasBathPod={Boolean(state.hasLuxuryBathPod)}
+                  hasLivingSofa={Boolean(state.hasLivingSofa)}
+                  hasRelaxationChair={Boolean(state.hasRelaxationChair)}
+                  containerWindows={state.containerWindows}
                   showLabels={true}
                   modelName={currentModel.name}
                   dimensions={currentModel.dimensions.metricStr}
@@ -741,14 +762,22 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
 
               <div className="p-3.5 bg-[#F8F9FB] border border-gray-200 rounded-2xl">
                 <div className="text-[10px] uppercase font-bold text-gray-400">Structural Frame</div>
-                <div className="text-xs font-bold text-gray-900 mt-1">Galvanized Q235 Steel</div>
+                <div className="text-xs font-bold text-gray-900 mt-1">
+                  {isShippingContainer ? 'ISO Corten-A Corrugated Steel' : 'Galvanized Q235 Steel'}
+                </div>
                 <div className="text-[11px] text-gray-500 font-mono">50+ Year Rated Lifespan</div>
               </div>
 
               <div className="p-3.5 bg-[#F8F9FB] border border-gray-200 rounded-2xl">
-                <div className="text-[10px] uppercase font-bold text-gray-400">Folded Transport Profile</div>
-                <div className="text-xs font-bold text-gray-900 mt-1">2,200mm (7.2′) Width</div>
-                <div className="text-[11px] text-gray-500 font-mono">Standard Ocean Container Fit</div>
+                <div className="text-[10px] uppercase font-bold text-gray-400">
+                  {isShippingContainer ? 'Transport ISO Footprint' : 'Folded Transport Profile'}
+                </div>
+                <div className="text-xs font-bold text-gray-900 mt-1">
+                  {isShippingContainer ? '2,438mm (8.0′) ISO Width' : '2,200mm (7.2′) Width'}
+                </div>
+                <div className="text-[11px] text-gray-500 font-mono">
+                  {isShippingContainer ? 'ISO 668 High-Cube CSC Certified' : 'Standard Ocean Container Fit'}
+                </div>
               </div>
 
               <div className="p-3.5 bg-[#F8F9FB] border border-gray-200 rounded-2xl">
@@ -775,7 +804,9 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
 
               <div className="p-3.5 bg-[#F8F9FB] border border-gray-200 rounded-2xl">
                 <div className="text-[10px] uppercase font-bold text-gray-400">Crane Pick Points</div>
-                <div className="text-xs font-bold text-gray-900 mt-1">4x Corner Castings</div>
+                <div className="text-xs font-bold text-gray-900 mt-1">
+                  {isShippingContainer ? '8x ISO 1161 Corner Castings' : '4x Corner Castings'}
+                </div>
                 <div className="text-[11px] text-gray-500 font-mono">Standard ISO Twistlock</div>
               </div>
             </div>
@@ -806,12 +837,14 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
               </div>
 
               {/* Selected Floor Plan */}
-              {isExpandableHouse && floorPlanOpt && (
+              {(isExpandableHouse || isShippingContainer) && floorPlanOpt && (
                 <div className="py-2.5 flex items-start justify-between bg-blue-50/50 px-2 rounded-lg">
                   <div>
                     <div className="font-bold text-blue-950">Floor Plan Layout: {floorPlanOpt.name}</div>
                     <div className="text-blue-900/80 font-medium">
-                      {floorPlanOpt.tagline} • {floorPlanOpt.bedrooms} Bed, {floorPlanOpt.bathrooms} Bath, {floorPlanOpt.livingRooms} Living
+                      {floorPlanOpt.bedrooms === 0
+                        ? `${floorPlanOpt.tagline} • Base Traditional ISO Cargo Shell`
+                        : `${floorPlanOpt.tagline} • ${floorPlanOpt.bedrooms} Bed, ${floorPlanOpt.bathrooms} Bath, ${floorPlanOpt.livingRooms} Living`}
                     </div>
                     <div className="text-[10px] text-blue-700/80 mt-0.5">
                       Recommended: {floorPlanOpt.recommendedFor}
@@ -1015,19 +1048,34 @@ export const SpecSheetModal: React.FC<SpecSheetModalProps> = ({
                 const unitPrice = getItemPriceForModel(addon, state.modelId, config.models);
                 const unitSpec = getItemUnitSpec(addon, state.modelId);
 
+                const curtainStyleOpt =
+                  addon.id === 'hasCurtains'
+                    ? CURTAIN_STYLE_OPTIONS.find((c) => c.id === (state.curtainStyle || 'sheer-linen-curtain'))
+                    : null;
+                const venetianColorOpt =
+                  curtainStyleOpt?.id === 'venetian-blind'
+                    ? VENETIAN_BLIND_COLORS.find((v) => v.id === (state.venetianBlindColor || 'natural-oak'))
+                    : null;
+
                 return (
                   <div key={addon.id} className="py-2.5 flex items-start justify-between">
                     <div>
                       <div className="font-bold text-gray-900 flex items-center gap-1.5 flex-wrap">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>{addon.name}</span>
+                        <span>
+                          {curtainStyleOpt
+                            ? `Curtains · ${curtainStyleOpt.name}${venetianColorOpt ? ` (${venetianColorOpt.name})` : ''}`
+                            : addon.name}
+                        </span>
                         {unitSpec.sizeLabel && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200">
                             {unitSpec.sizeLabel}
                           </span>
                         )}
                       </div>
-                      <div className="text-gray-500">{unitSpec.specDetail || addon.specDetail || unitSpec.description || addon.description}</div>
+                      <div className="text-gray-500">
+                        {curtainStyleOpt ? curtainStyleOpt.specDetail : (unitSpec.specDetail || addon.specDetail || unitSpec.description || addon.description)}
+                      </div>
                     </div>
                     <span className="font-mono font-bold text-gray-900 shrink-0 ml-4">
                       {formatCurrency(unitPrice * markupFactor, config.currency, { showPlus: true, ratesMap: config.exchangeRates })}

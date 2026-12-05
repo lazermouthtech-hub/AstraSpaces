@@ -495,6 +495,7 @@ export const HouseElementExplorerWebGL: React.FC<HouseElementExplorerWebGLProps>
       hasHvacMiniSplit: true,
       hasSolarBattery3kw: false,
       hasExteriorPergolaDeck: false,
+      hasPatioDeck: false,
       isFoldedTransportMode: false,
     }),
     [

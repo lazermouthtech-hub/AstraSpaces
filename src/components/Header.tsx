@@ -164,7 +164,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           <span className="inline-flex rounded-full h-2 w-2 bg-emerald-500 shrink-0" />
 
           <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-orange-100 text-orange-900 border border-orange-200 px-1.5 py-0.5 rounded shrink-0 font-mono shadow-2xs whitespace-nowrap group-hover:bg-orange-600 group-hover:text-white group-hover:border-orange-600 transition-colors">
-            {selectedModelId.includes('30ft')
+            {selectedModelId.includes('shipping-container')
+              ? selectedModelId.includes('40ft')
+                ? '40FT ISO'
+                : '20FT ISO'
+              : selectedModelId.includes('30ft')
               ? '30FT'
               : selectedModelId.includes('20ft')
               ? '20FT'
@@ -222,7 +226,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               </div>
 
               {/* 1-Tap Quick Size Switcher */}
-              <div className="space-y-1 mb-2.5 shrink-0">
+              <div className="space-y-1.5 mb-2.5 shrink-0">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500 block">
                   Quick 1-Tap Size Switcher:
                 </span>
@@ -251,6 +255,35 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                       >
                         <div className="text-xs font-black leading-none">{sz.size}</div>
                         <div className={`text-[9px] font-mono mt-0.5 leading-none ${isSelected ? 'text-orange-100' : 'text-gray-500'}`}>
+                          {sz.sqft}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { id: 'shipping-container-20ft', size: '20FT Container', sqft: '160 sqft · Base' },
+                    { id: 'shipping-container-40ft', size: '40FT Container', sqft: '320 sqft · Base' },
+                  ].map((sz) => {
+                    const isSelected = selectedModelId === sz.id;
+                    return (
+                      <button
+                        key={sz.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectModel(sz.id as HomeModelId);
+                          setIsModelDropdownOpen(false);
+                        }}
+                        className={`py-1.5 px-2 rounded-xl text-center transition-all cursor-pointer border ${
+                          isSelected
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs font-black scale-[1.01]'
+                            : 'bg-gray-50 hover:bg-slate-100 hover:border-slate-300 text-gray-800 border-gray-200'
+                        }`}
+                        title={`Switch to ${sz.size} (${sz.sqft})`}
+                      >
+                        <div className="text-[11px] font-black leading-none">{sz.size}</div>
+                        <div className={`text-[9px] font-mono mt-0.5 leading-none ${isSelected ? 'text-slate-300' : 'text-gray-500'}`}>
                           {sz.sqft}
                         </div>
                       </button>

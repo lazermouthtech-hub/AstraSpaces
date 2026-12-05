@@ -69,10 +69,18 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
     mId.includes('fast-assembly') ||
     mName.includes('folding');
 
+  const isShippingContainer =
+    mId.includes('shipping-container') ||
+    mName.includes('shipping container');
+
+  const isContainer40ft =
+    isShippingContainer && (mId.includes('40ft') || mName.includes('40ft'));
+
   const isExpandable =
     !isAppleCabin &&
     !isSpaceCapsule &&
     !isFolding &&
+    !isShippingContainer &&
     (mId.includes('expandable') ||
       mName.includes('expandable') ||
       mId.startsWith('expandable') ||
@@ -86,11 +94,11 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
   const is10ft = isExpandable && (mId.includes('10ft') || mName.includes('10ft'));
   const is20ft = isExpandable && !is30ft && !is40ft && !is10ft;
 
-  // Active Floor Plan ID (defaults to '2-bed-1-bath' for expandable houses)
+  // Active Floor Plan ID (defaults to 'container-base-shell' for shipping containers, '2-bed-1-bath' for expandable)
   const activePlanId: FloorPlanId = (floorPlanId ||
     customization?.floorPlanId ||
     customization?.floorPlan ||
-    '2-bed-1-bath') as FloorPlanId;
+    (isShippingContainer ? 'container-base-shell' : '2-bed-1-bath')) as FloorPlanId;
 
   const hasSolar =
     customization?.roofName?.toLowerCase().includes('solar') ||
@@ -1137,6 +1145,130 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
   };
 
   /* =========================================================================
+     2B. TRADITIONAL ISO HIGH-CUBE SHIPPING CONTAINER PLAN (20FT & 40FT)
+     ========================================================================= */
+  const renderShippingContainerFloorPlan = () => {
+    const lengthStr = isContainer40ft ? '40\'-0" [12,192 mm]' : '20\'-0" [6,058 mm]';
+    const widthStr = '8\'-0" [2,438 mm]';
+    const sqftStr = isContainer40ft ? '320 sq ft (29.7 m²)' : '160 sq ft (14.8 m²)';
+    const effectivePlanId: FloorPlanId =
+      !isContainer40ft && activePlanId === 'container-2bed-split'
+        ? 'container-1bed-studio'
+        : activePlanId;
+    const isBaseShell = effectivePlanId === 'container-base-shell';
+    const isTwoBed = effectivePlanId === 'container-2bed-split';
+    const sx = isContainer40ft ? 60 : 160;
+    const sw = isContainer40ft ? 740 : 540;
+    const sy = 120;
+    const sh = 240;
+
+    return (
+      <svg
+        viewBox="0 0 880 460"
+        className="w-full h-auto max-h-[420px] select-none font-mono"
+        style={{
+          backgroundImage: `radial-gradient(${gridPatternColor} 1px, transparent 1px)`,
+          backgroundSize: '16px 16px',
+        }}
+      >
+        {/* Top Length Dimension */}
+        <line x1={sx} y1="60" x2={sx + sw} y2="60" stroke={strokeDim} strokeWidth="1" strokeDasharray="4,2" />
+        <line x1={sx} y1="48" x2={sx} y2="72" stroke={strokeDim} strokeWidth="1.5" />
+        <line x1={sx + sw} y1="48" x2={sx + sw} y2="72" stroke={strokeDim} strokeWidth="1.5" />
+        <rect x="345" y="48" width="190" height="22" fill={isBlueprint ? '#0B1E36' : '#FFFFFF'} rx="4" />
+        <text x="440" y="63" textAnchor="middle" fill={strokeHighlight} fontSize="11" fontWeight="bold">
+          {lengthStr}
+        </text>
+
+        {/* Left Width Dimension */}
+        <line x1={sx - 35} y1={sy} x2={sx - 35} y2={sy + sh} stroke={strokeDim} strokeWidth="1" />
+        <line x1={sx - 45} y1={sy} x2={sx - 25} y2={sy} stroke={strokeDim} strokeWidth="1.5" />
+        <line x1={sx - 45} y1={sy + sh} x2={sx - 25} y2={sy + sh} stroke={strokeDim} strokeWidth="1.5" />
+        <text x={sx - 48} y={sy + sh / 2} textAnchor="middle" fill={strokeHighlight} fontSize="10" fontWeight="bold" transform={`rotate(-90 ${sx - 48} ${sy + sh / 2})`}>
+          {widthStr}
+        </text>
+
+        {/* ISO Shipping Container Outer Corrugated Shell */}
+        <rect x={sx} y={sy} width={sw} height={sh} fill={isBlueprint ? '#0F243E' : '#F8FAFC'} stroke={strokeMain} strokeWidth="5" />
+
+        {/* ISO 1161 Corner Castings */}
+        {[
+          [sx - 6, sy - 6],
+          [sx + sw - 10, sy - 6],
+          [sx - 6, sy + sh - 10],
+          [sx + sw - 10, sy + sh - 10],
+        ].map(([cx, cy], idx) => (
+          <rect key={idx} x={cx} y={cy} width="16" height="16" fill="#0F172A" stroke={strokeHighlight} strokeWidth="1.5" />
+        ))}
+
+        {/* Twin Rear Swing Cargo Doors on Right End */}
+        <line x1={sx + sw} y1={sy + 18} x2={sx + sw + 38} y2={sy + 56} stroke={strokeHighlight} strokeWidth="3.5" />
+        <line x1={sx + sw} y1={sy + sh - 18} x2={sx + sw + 38} y2={sy + sh - 56} stroke={strokeHighlight} strokeWidth="3.5" />
+        <text x={sx + sw + 22} y={sy + sh / 2} textAnchor="middle" fontSize="8" fontWeight="bold" fill={strokeHighlight} transform={`rotate(90 ${sx + sw + 22} ${sy + sh / 2})`}>
+          ISO CARGO DOORS
+        </text>
+
+        {isBaseShell ? (
+          <g>
+            <rect x={sx + 18} y={sy + 18} width={sw - 36} height={sh - 36} fill="none" stroke={strokeSecondary} strokeWidth="1.5" strokeDasharray="6,4" />
+            <text x={sx + sw / 2} y={sy + sh / 2 - 10} textAnchor="middle" fontSize="15" fontWeight="extrabold" fill={textColor}>
+              BASE TRADITIONAL ISO SHIPPING CONTAINER SHELL
+            </text>
+            <text x={sx + sw / 2} y={sy + sh / 2 + 12} textAnchor="middle" fontSize="10" fill={textSub}>
+              {sqftStr} · 28mm Marine Plywood Deck · Corten-A Corrugated Steel ($0 Included)
+            </text>
+          </g>
+        ) : isTwoBed ? (
+          <g>
+            <line x1={sx + sw * 0.275} y1={sy} x2={sx + sw * 0.275} y2={sy + sh} stroke={strokeStructural} strokeWidth="3" />
+            <text x={sx + sw * 0.135} y={sy + sh / 2} textAnchor="middle" fontSize="12" fontWeight="bold" fill={textColor}>BEDROOM 1</text>
+            <rect x={sx + sw * 0.282} y={sy + 10} width={116} height={110} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.5" />
+            <text x={sx + sw * 0.282 + 58} y={sy + 70} textAnchor="middle" fontSize="9" fontWeight="bold" fill={textColor}>TOILET &amp; BATH</text>
+            <rect x={sx + sw * 0.49} y={sy + 10} width={140} height={50} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.2" />
+            <text x={sx + sw * 0.49 + 70} y={sy + 39} textAnchor="middle" fontSize="8" fontWeight="bold" fill={textColor}>GALLEY KITCHEN</text>
+            <text x={sx + sw * 0.50} y={sy + sh - 50} textAnchor="middle" fontSize="10" fontWeight="bold" fill={strokeHighlight}>FOYER &amp; LOUNGE</text>
+            <line x1={sx + sw * 0.725} y1={sy} x2={sx + sw * 0.725} y2={sy + sh} stroke={strokeStructural} strokeWidth="3" />
+            <text x={sx + sw * 0.86} y={sy + sh / 2} textAnchor="middle" fontSize="12" fontWeight="bold" fill={textColor}>BEDROOM 2</text>
+          </g>
+        ) : (
+          <g>
+            {(() => {
+              const partX = sx + sw * (isContainer40ft ? 0.275 : 0.40);
+              const bathW = isContainer40ft ? 116 : 148;
+              const kitchenX = sx + sw * (isContainer40ft ? 0.50 : 0.695);
+              const kitchenW = isContainer40ft ? 160 : 146;
+              return (
+                <>
+                  <line x1={partX} y1={sy} x2={partX} y2={sy + sh} stroke={strokeStructural} strokeWidth="3" />
+                  <text x={(sx + partX) / 2} y={sy + sh / 2} textAnchor="middle" fontSize="12" fontWeight="bold" fill={textColor}>
+                    BEDROOM 1
+                  </text>
+                  <rect x={partX + 6} y={sy + 10} width={bathW} height={112} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.5" />
+                  <text x={partX + 6 + bathW / 2} y={sy + 70} textAnchor="middle" fontSize="9" fontWeight="bold" fill={textColor}>
+                    TOILET &amp; BATH
+                  </text>
+                  <rect x={kitchenX} y={sy + 10} width={kitchenW} height={50} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.2" />
+                  <text x={kitchenX + kitchenW / 2} y={sy + 39} textAnchor="middle" fontSize="8" fontWeight="bold" fill={textColor}>
+                    GALLEY KITCHEN
+                  </text>
+                  <text x={kitchenX + kitchenW / 2} y={sy + sh - 50} textAnchor="middle" fontSize="10" fontWeight="bold" fill={strokeHighlight}>
+                    {isContainer40ft ? 'LIVING LOUNGE' : 'LOUNGE / DINING'}
+                  </text>
+                </>
+              );
+            })()}
+          </g>
+        )}
+
+        {/* Title Footer */}
+        <text x={sx} y={sy + sh + 42} fontSize="10" fontWeight="bold" fill={textColor}>
+          ISO HIGH-CUBE SHIPPING CONTAINER • {sqftStr} • ACTIVE PLAN: {effectivePlanId.toUpperCase()}
+        </text>
+      </svg>
+    );
+  };
+
+  /* =========================================================================
      3. FRONT ELEVATION (FACADE LINE DRAWING)
      ========================================================================= */
   const renderElevationView = () => {
@@ -1162,7 +1294,7 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
         <polygon points="50,350 47,342 53,342" fill={strokeDim} />
         <rect x="15" y="210" width="70" height="18" fill={isBlueprint ? '#0B1E36' : '#FFFFFF'} rx="3" />
         <text x="50" y="223" textAnchor="middle" fill={strokeHighlight} fontSize="10" fontWeight="bold">
-          8&apos;-2&quot; [2,500 mm]
+          {isShippingContainer ? "9'-6\" [2,896 mm]" : "8'-2\" [2,500 mm]"}
         </text>
 
         {/* Top Width Dimensions across Left Wing, Central Core, and Right Wing */}
@@ -1365,6 +1497,48 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
               PANORAMIC CURVED GLASS CURTAIN FACADE
             </text>
           </g>
+        ) : isShippingContainer ? (
+          /* Traditional ISO Corrugated Corten Shipping Container Elevation */
+          <g id="shipping-container-front-elevation">
+            <rect x="100" y="90" width="680" height="235" rx="2" fill={isBlueprint ? '#0F243E' : '#F8FAFC'} stroke={strokeMain} strokeWidth="3.5" />
+            {/* Vertical Trapezoidal Corrugation Ribs */}
+            {Array.from({ length: 32 }).map((_, i) => (
+              <line
+                key={i}
+                x1={120 + i * 20}
+                y1="96"
+                x2={120 + i * 20}
+                y2="319"
+                stroke={strokeDim}
+                strokeWidth="1.2"
+              />
+            ))}
+            {/* ISO 1161 Top & Bottom Corner Castings */}
+            {[
+              [100, 90],
+              [760, 90],
+              [100, 309],
+              [760, 309],
+            ].map(([cx, cy], idx) => (
+              <rect key={idx} x={cx} y={cy} width="20" height="16" fill="#0F172A" stroke={strokeHighlight} strokeWidth="1.2" />
+            ))}
+            {/* Bottom Forklift Pockets */}
+            <rect x="280" y="328" width="48" height="14" rx="2" fill="#0F172A" />
+            <rect x="550" y="328" width="48" height="14" rx="2" fill="#0F172A" />
+            {/* Customized Glazing Cutouts (Shown when floor plan is not Base Shell) */}
+            {activePlanId !== 'container-base-shell' ? (
+              <>
+                <rect x={isContainer40ft ? 385 : 405} y="128" width="136" height="196" fill={fillGlass} stroke={strokeMain} strokeWidth="2.5" />
+                <line x1={isContainer40ft ? 453 : 473} y1="128" x2={isContainer40ft ? 453 : 473} y2="324" stroke={strokeMain} strokeWidth="2" />
+                <rect x={isContainer40ft ? 150 : 185} y="158" width="110" height="86" fill={fillGlass} stroke={strokeMain} strokeWidth="2" />
+                <rect x={isContainer40ft ? 615 : 610} y="158" width="110" height="86" fill={fillGlass} stroke={strokeMain} strokeWidth="2" />
+              </>
+            ) : (
+              <text x="440" y="215" textAnchor="middle" fontSize="11" fontWeight="extrabold" fill={strokeHighlight}>
+                SOLID CORRUGATED CORTEN STEEL SIDEWALL · ISO HIGH-CUBE
+              </text>
+            )}
+          </g>
         ) : (
           /* General Modular Container Front Elevation */
           <g id="modular-container-front-elevation">
@@ -1464,6 +1638,9 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
     if (isExpandable) {
       return renderExpandableFloorPlan();
     }
+    if (isShippingContainer) {
+      return renderShippingContainerFloorPlan();
+    }
     return renderAppleCabinPlan();
   };
 
@@ -1480,7 +1657,7 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
             <span className="text-[10px] px-2 py-0.5 rounded-md font-mono font-bold bg-orange-100 text-orange-800 border border-orange-200">
               {modelName}
             </span>
-            {isExpandable && (
+            {(isExpandable || isShippingContainer) && (
               <span className="text-[10px] px-2 py-0.5 rounded-md font-mono font-bold bg-blue-100 text-blue-900 border border-blue-200">
                 Active Plan: {activePlanId}
               </span>

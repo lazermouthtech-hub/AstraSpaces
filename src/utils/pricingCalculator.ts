@@ -45,6 +45,8 @@ export function getUnitModelLabel(modelId: string, allModels?: any[]): string {
   if (modelId === 'expandable-20ft') return '20FT Double-Wing Expandable';
   if (modelId === 'expandable-30ft') return '30FT Double-Wing Expandable';
   if (modelId === 'expandable-40ft') return '40FT Flagship Expandable';
+  if (modelId === 'shipping-container-20ft') return '20FT Traditional Shipping Container';
+  if (modelId === 'shipping-container-40ft') return '40FT Traditional Shipping Container';
   if (modelId === 'studio') return '20FT Studio Apple Cabin';
   if (modelId === 'one-bedroom') return '30FT 1-Bedroom Apple Cabin';
   if (modelId === 'two-bedroom') return '40FT 2-Bedroom Apple Cabin';
@@ -189,28 +191,53 @@ export function getItemUnitSpec(
     };
   }
 
-  if (item.id === 'hasExteriorPergolaDeck') {
+  if (item.id === 'hasPatioDeck') {
     if (sizeCat === '40ft') {
       return {
-        sizeLabel: '40FT Executive Pavilion Deck (340 sq ft)',
-        specDetail: 'Triple-bay motorized louvered aluminum pergola with 8 structural posts, composite decking, LED soffits & access steps',
+        sizeLabel: '40FT Executive Patio Deck (340 sq ft)',
+        specDetail: 'WPC composite front patio deck (340 sq ft) with leveling piers, access steps, glass balustrade & lounge seating',
       };
     }
     if (sizeCat === '30ft') {
       return {
-        sizeLabel: '30FT Panoramic Terrace (270 sq ft)',
-        specDetail: 'Dual-bay architectural aluminum pergola with 6 heavy-duty columns, WPC composite decking, glass balustrade & steps',
+        sizeLabel: '30FT Panoramic Patio Deck (270 sq ft)',
+        specDetail: 'WPC composite front patio terrace (270 sq ft) with access steps, glass balustrade & outdoor lounge seating',
       };
     }
     if (sizeCat === '10ft') {
       return {
         sizeLabel: '10FT Compact Patio Deck (120 sq ft)',
-        specDetail: '10ft compact front outdoor patio deck (120 sq ft) with integrated aluminum louvered pergola, leveling footings & steps',
+        specDetail: '10ft compact front outdoor patio deck (120 sq ft) with leveling footings, entry steps & club chair',
       };
     }
     return {
-      sizeLabel: '20FT Outdoor Living Deck (200 sq ft)',
-      specDetail: '20ft front entryway deck (200 sq ft) with dual-rafter aluminum pergola louvers, glass balustrade & perimeter trim',
+      sizeLabel: '20FT Outdoor Patio Deck (200 sq ft)',
+      specDetail: '20ft composite front patio deck (200 sq ft) with entry steps, glass balustrade & lounge chairs',
+    };
+  }
+
+  if (item.id === 'hasExteriorPergolaDeck') {
+    if (sizeCat === '40ft') {
+      return {
+        sizeLabel: '40FT Executive Pavilion Pergola (340 sq ft)',
+        specDetail: 'Triple-bay motorized louvered aluminum pergola with 8 structural posts, overhead beams & LED soffits',
+      };
+    }
+    if (sizeCat === '30ft') {
+      return {
+        sizeLabel: '30FT Panoramic Pergola Canopy (270 sq ft)',
+        specDetail: 'Dual-bay architectural aluminum pergola with 6 heavy-duty columns, louvers & perimeter warm LEDs',
+      };
+    }
+    if (sizeCat === '10ft') {
+      return {
+        sizeLabel: '10FT Compact Louvered Pergola (120 sq ft)',
+        specDetail: '10ft front aluminum louvered pergola canopy with 4 structural posts & perimeter warm LED lighting',
+      };
+    }
+    return {
+      sizeLabel: '20FT Aluminum Louvered Pergola (200 sq ft)',
+      specDetail: '20ft front entryway aluminum pergola canopy with dual-rafter louvers, moment brackets & perimeter LEDs',
     };
   }
 
@@ -295,6 +322,31 @@ export function getItemUnitSpec(
     return {
       sizeLabel: '20FT Package (5 Openings)',
       specDetail: 'Motorized whisper-drive curtains for 4 sliding windows and double-glazed patio entrance door',
+    };
+  }
+
+  if (item.id === 'hasCurtains') {
+    if (sizeCat === '40ft') {
+      return {
+        sizeLabel: '40FT Full Window Set (Up to 8 Windows)',
+        specDetail: 'Custom-sized curtains or Venetian blinds across all 40ft container / home window apertures',
+      };
+    }
+    if (sizeCat === '30ft') {
+      return {
+        sizeLabel: '30FT Window Set (Up to 6 Windows)',
+        specDetail: 'Custom-sized curtains or Venetian blinds with mounting tracks across all 30ft window bays',
+      };
+    }
+    if (sizeCat === '10ft') {
+      return {
+        sizeLabel: '10FT Compact Set (Up to 3 Windows)',
+        specDetail: 'Tailored curtains or Venetian blinds sized to compact 10ft perimeter windows',
+      };
+    }
+    return {
+      sizeLabel: '20FT Window Set (Up to 5 Windows)',
+      specDetail: 'Custom-fitted curtains or Venetian blinds fitted cleanly across every perimeter window frame',
     };
   }
 
