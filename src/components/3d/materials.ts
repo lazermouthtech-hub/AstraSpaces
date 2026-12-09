@@ -2866,9 +2866,11 @@ export function createMaterialLibrary(
     case 'bamboo-charcoal-offwhite':
     default:
       intWallColor = '#ffffff';
-      intWallRoughness = 0.35;
+      intWallRoughness = 0.36;
       intWallMetalness = 0.02;
       intWallMap = createWhiteInteriorWallTexture();
+      intWallBumpMap = intWallMap;
+      intWallBumpScale = 0.006;
       break;
     case 'graphene-insulation-board':
       intWallColor = '#f1f5f9';
@@ -2962,6 +2964,8 @@ export function createMaterialLibrary(
     floorMaterial: new THREE.MeshPhysicalMaterial({
       color: floorTexture ? new THREE.Color('#ffffff') : new THREE.Color(floorBaseColor),
       map: floorTexture,
+      bumpMap: floorTexture || undefined,
+      bumpScale: floorTexture ? 0.01 : 0,
       roughness: floorRoughness,
       metalness: floorMetalness,
       clearcoat: floorClearcoat,
@@ -2983,14 +2987,18 @@ export function createMaterialLibrary(
     }),
     whiteCeilingMaterial: new THREE.MeshStandardMaterial({
       color: new THREE.Color('#ffffff'), // Pure brilliant white for expandable house interior ceiling
-      roughness: 0.32,
+      bumpMap: createWhiteInteriorWallTexture(),
+      bumpScale: 0.005,
+      roughness: 0.34,
       metalness: 0.04,
       side: THREE.DoubleSide,
     }),
     whiteInteriorWallMaterial: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#ffffff'), // Pure brilliant white interior wallboards across 20ft, 30ft, 40ft
       map: createWhiteInteriorWallTexture(),
-      roughness: 0.32,
+      bumpMap: createWhiteInteriorWallTexture(),
+      bumpScale: 0.006,
+      roughness: 0.34,
       metalness: 0.02,
       clearcoat: 0.05,
       side: THREE.DoubleSide,
@@ -3013,8 +3021,10 @@ export function createMaterialLibrary(
       roughness: 0.1,
     }),
     woodDeckMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#5c4a3c'), // warm architectural teak WPC composite decking
-      roughness: 0.65,
+      color: new THREE.Color('#5c4a3c'), // Warm architectural teak WPC composite decking
+      bumpMap: createCompositeWoodTexture(),
+      bumpScale: 0.012,
+      roughness: 0.62,
       metalness: 0.05,
     }),
     interiorWallMaterial: new THREE.MeshPhysicalMaterial({
@@ -3027,122 +3037,188 @@ export function createMaterialLibrary(
       bumpScale: intWallBumpScale,
       side: THREE.DoubleSide,
     }),
-    countertopMaterial: new THREE.MeshStandardMaterial({
+    countertopMaterial: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#f8fafc'),
-      roughness: 0.2,
-      metalness: 0.1,
+      bumpMap: createProceduralMarbleTexture('#f8fafc', '#d0d7e2', '#e4eaf2', false),
+      bumpScale: 0.002,
+      roughness: 0.18,
+      metalness: 0.06,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.10,
     }),
-    cabinetMaterial: new THREE.MeshStandardMaterial({
+    cabinetMaterial: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(cabinetColor),
+      bumpMap: createProceduralMetalTexture('#d8dee6', '#eef2f6', true),
+      bumpScale: 0.003,
       roughness: cabinetRoughness,
       metalness: cabinetMetalness,
+      clearcoat: state.cabinetry === 'gloss-white' ? 0.88 : 0.16,
+      clearcoatRoughness: state.cabinetry === 'gloss-white' ? 0.08 : 0.26,
     }),
     cabinetWoodNicheMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // sleek architectural matte black
+      color: new THREE.Color('#18181b'), // Exact initial sleek architectural matte black
+      bumpMap: createProceduralPlankTexture('#d8d8d8', '#888888'),
+      bumpScale: 0.008,
       roughness: 0.45,
       metalness: 0.05,
     }),
     brassHandleMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // architectural matte black
-      roughness: 0.35,
+      color: new THREE.Color('#18181b'), // Architectural matte black
+      roughness: 0.30,
       metalness: 0.85,
     }),
-    applianceGlassMaterial: new THREE.MeshStandardMaterial({
+    applianceGlassMaterial: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#0f172a'),
-      roughness: 0.1,
-      metalness: 0.8,
+      roughness: 0.08,
+      metalness: 0.78,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.05,
     }),
-    backsplashMaterial: new THREE.MeshStandardMaterial({
+    backsplashMaterial: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color('#f8fafc'),
       roughness: 0.15,
       metalness: 0.05,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.08,
     }),
     metalTrimMaterial: new THREE.MeshStandardMaterial({
       color: new THREE.Color('#e2e8f0'),
-      roughness: 0.25,
-      metalness: 0.8,
+      roughness: 0.24,
+      metalness: 0.82,
     }),
-    furnitureFabricMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#334155'), // sleek charcoal gray
-      roughness: 0.8,
-      metalness: 0.05,
+    furnitureFabricMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#334155'), // Exact initial sleek charcoal gray
+      bumpMap: createProceduralFabricTexture('#d8d8d8', '#ffffff', '#94a3b8'),
+      bumpScale: 0.012,
+      roughness: 0.82,
+      metalness: 0.04,
+      sheen: 0.45,
+      sheenRoughness: 0.78,
+      sheenColor: new THREE.Color('#94a3b8'),
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
-    rugMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#e2e8f0'), // clean architectural soft light gray wool
-      roughness: 0.96,
+    rugMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#e2e8f0'), // Exact initial clean architectural light gray wool
+      bumpMap: createProceduralFabricTexture('#dcdcdc', '#ffffff', '#a0a0a0'),
+      bumpScale: 0.018,
+      roughness: 0.95,
       metalness: 0.01,
+      sheen: 0.35,
+      sheenRoughness: 0.85,
+      sheenColor: new THREE.Color('#f8fafc'),
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     }),
-    bedLinenMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#ffffff'), // crisp pure white linen
+    bedLinenMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#ffffff'), // Crisp pure white linen
+      bumpMap: createProceduralFabricTexture('#e5e5e5', '#ffffff', '#b8b8b8'),
+      bumpScale: 0.006,
       roughness: 0.82,
       metalness: 0.02,
+      sheen: 0.35,
+      sheenRoughness: 0.78,
+      sheenColor: new THREE.Color('#ffffff'),
     }),
-    bedDuvetMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#94a3b8'), // modern slate gray
-      roughness: 0.75,
+    bedDuvetMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#94a3b8'), // Exact initial modern slate gray
+      bumpMap: createProceduralFabricTexture('#dddddd', '#ffffff', '#a8a8a8'),
+      bumpScale: 0.010,
+      roughness: 0.76,
       metalness: 0.03,
+      sheen: 0.50,
+      sheenRoughness: 0.74,
+      sheenColor: new THREE.Color('#cbd5e1'),
     }),
-    bedAccentThrowMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#1e293b'), // chic charcoal black accent
+    bedAccentThrowMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#1e293b'), // Exact initial chic charcoal black accent
+      bumpMap: createProceduralFabricTexture('#d8d8d8', '#ffffff', '#94a3b8'),
+      bumpScale: 0.016,
       roughness: 0.88,
       metalness: 0.02,
+      sheen: 0.55,
+      sheenRoughness: 0.78,
+      sheenColor: new THREE.Color('#64748b'),
     }),
     nightstandWoodMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // sleek matte black oak
+      color: new THREE.Color('#18181b'), // Exact initial sleek matte black oak
+      bumpMap: createProceduralPlankTexture('#d8d8d8', '#888888'),
+      bumpScale: 0.008,
       roughness: 0.45,
       metalness: 0.05,
     }),
     lampGlowMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#ffffff'), // clean neutral soft white
+      color: new THREE.Color('#ffffff'), // Exact initial clean neutral soft white
       emissive: new THREE.Color('#ffffff'),
       emissiveIntensity: 0.6,
       roughness: 0.2,
     }),
-    sofaBoucleMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#f1f5f9'), // clean Scandinavian off-white / light gray bouclé
+    sofaBoucleMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#f1f5f9'), // Exact initial clean Scandinavian off-white / light gray bouclé
+      bumpMap: createProceduralFabricTexture('#dedede', '#ffffff', '#a8a8a8'),
+      bumpScale: 0.014,
       roughness: 0.86,
       metalness: 0.02,
+      sheen: 0.55,
+      sheenRoughness: 0.76,
+      sheenColor: new THREE.Color('#ffffff'),
     }),
     sofaWoodFrameMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // sleek architectural matte black
+      color: new THREE.Color('#18181b'), // Exact initial sleek architectural matte black
+      bumpMap: createProceduralPlankTexture('#d8d8d8', '#888888'),
+      bumpScale: 0.008,
       roughness: 0.45,
       metalness: 0.05,
     }),
     sofaLegMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // matte black steel
-      roughness: 0.35,
+      color: new THREE.Color('#18181b'), // Matte black steel
+      roughness: 0.34,
       metalness: 0.85,
     }),
-    sofaCushionAccent1: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#18181b'), // deep matte black accent cushion
-      roughness: 0.55,
-      metalness: 0.08,
+    sofaCushionAccent1: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#18181b'), // Exact initial deep matte black accent cushion
+      bumpMap: createProceduralFabricTexture('#d8d8d8', '#ffffff', '#989898'),
+      bumpScale: 0.014,
+      roughness: 0.58,
+      metalness: 0.06,
+      sheen: 0.45,
+      sheenColor: new THREE.Color('#64748b'),
     }),
-    sofaCushionAccent2: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#cbd5e1'), // soft architectural light gray accent cushion
+    sofaCushionAccent2: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#cbd5e1'), // Exact initial soft architectural light gray accent cushion
+      bumpMap: createProceduralFabricTexture('#dedede', '#ffffff', '#a8a8a8'),
+      bumpScale: 0.012,
       roughness: 0.78,
       metalness: 0.03,
+      sheen: 0.45,
+      sheenColor: new THREE.Color('#ffffff'),
     }),
-    sofaThrowBlanketMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#334155'), // refined charcoal slate gray
-      roughness: 0.92,
+    sofaThrowBlanketMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#334155'), // Exact initial refined charcoal slate gray
+      bumpMap: createProceduralFabricTexture('#dadada', '#ffffff', '#9c9c9c'),
+      bumpScale: 0.016,
+      roughness: 0.90,
       metalness: 0.02,
+      sheen: 0.55,
+      sheenColor: new THREE.Color('#94a3b8'),
     }),
-    travertineTableMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#f8fafc'), // pure white polished travertine/marble
-      roughness: 0.45,
+    travertineTableMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#f8fafc'), // Exact initial pure white polished travertine/marble
+      bumpMap: createProceduralMarbleTexture('#ececec', '#b8b8b8', '#d4d4d4', false),
+      bumpScale: 0.003,
+      roughness: 0.42,
       metalness: 0.04,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.22,
     }),
-    ceramicVesselMaterial: new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#ffffff'), // pure white porcelain for vessel basins, toilets, and styling vases
-      roughness: 0.22,
+    ceramicVesselMaterial: new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color('#ffffff'), // Pure white porcelain
+      roughness: 0.20,
       metalness: 0.02,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.08,
     }),
     candleGlowMaterial: new THREE.MeshStandardMaterial({
       color: new THREE.Color('#f8fafc'), // clean white glass / soft white glow

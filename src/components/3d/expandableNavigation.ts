@@ -168,8 +168,8 @@ export function getExpandableHouseMeta(state: CustomizationState): ExpandableHou
           label: 'Galley Kitchen',
           shortLabel: 'Kitchen',
           category: 'kitchen',
-          pos: [is40ft ? 1.70 : 1.95, eyeY, 0.25],
-          lookAt: [is40ft ? 1.70 : 2.05, 0.96, -0.82],
+          pos: [is40ft ? -0.38 : 1.95, eyeY, is40ft ? 0.42 : 0.25],
+          lookAt: [is40ft ? -0.38 : 2.05, 0.96, -0.82],
         });
       }
       if (effectiveContPlan === 'container-2bed-split') {

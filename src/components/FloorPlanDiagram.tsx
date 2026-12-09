@@ -736,6 +736,16 @@ export function FloorPlanDiagram({
       </g>
     );
 
+    const renderContEastSofa = (sx: number, sy: number, sw: number, sh: number) => (
+      <g id="container-2bed-east-sofa">
+        <rect x={sx} y={sy} width={sw} height={sh} rx="2" fill={sofaFill} stroke="#475569" strokeWidth="0.8" />
+        <rect x={sx} y={sy} width="3.5" height={sh} rx="0.8" fill="#475569" />
+        <rect x={sx + 4} y={sy + 2.5} width={sw - 5.5} height={(sh - 7) / 2} rx="1" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="0.6" />
+        <rect x={sx + 4} y={sy + 4.5 + (sh - 7) / 2} width={sw - 5.5} height={(sh - 7) / 2} rx="1" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="0.6" />
+        <rect x={sx + sw + 2.5} y={sy + 7} width="5" height={sh - 14} rx="1" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.5" />
+      </g>
+    );
+
     // 20FT partition X (aligns with 3D -0.58m / 6.06m -> 40% from left) & 40FT partitions
     const part1BedX = shellX + (isContainer40ft ? Math.round(shellW * 0.275) : Math.round(shellW * 0.40));
     const west2BedX = shellX + Math.round(shellW * 0.275);
@@ -952,8 +962,47 @@ export function FloorPlanDiagram({
 
               {/* Central Toilet & Bath + L-Shaped Kitchen + Lounge Sofa */}
               {showBath && renderContBathPod(west2BedX + 2, shellY + 3, 39, 36)}
-              {showKitchen && renderContLKitchen(shellX + 130, shellY + 3, 48, 16, 15, 34, 'right')}
-              {hasLivingSofa && renderContFrontSofa(shellX + 128, shellY + shellH - 18, 34, 15)}
+              {showKitchen &&
+                renderContLKitchen(
+                  showBath ? west2BedX + 42 : west2BedX + 3,
+                  shellY + 3,
+                  42,
+                  16,
+                  15,
+                  34,
+                  'right'
+                )}
+              {hasLivingSofa &&
+                renderContEastSofa(
+                  showBath ? west2BedX + 85.5 : west2BedX + 46.5,
+                  shellY + 18,
+                  12,
+                  34
+                )}
+              {hasTvConsole && (
+                <g id="container-2bed-tv-console">
+                  <rect
+                    x={east2BedX - 5.5}
+                    y={shellY + 11}
+                    width="4.5"
+                    height="24"
+                    rx="0.8"
+                    fill="#b07d4f"
+                    stroke="#334155"
+                    strokeWidth="0.5"
+                  />
+                  <rect
+                    x={east2BedX - 2.2}
+                    y={shellY + 13}
+                    width="1.8"
+                    height="20"
+                    rx="0.4"
+                    fill="#0f172a"
+                    stroke="#38bdf8"
+                    strokeWidth="0.5"
+                  />
+                </g>
+              )}
 
               {/* Bedroom 2 (East End) */}
               <line x1={east2BedX} y1={shellY} x2={east2BedX} y2={shellY + 50} stroke={interiorWallStroke} strokeWidth="2.2" />
@@ -976,12 +1025,12 @@ export function FloorPlanDiagram({
               {/* Enclosed Toilet & Bath Pod */}
               {showBath && renderContBathPod(part1BedX + 2, shellY + 3, isContainer40ft ? 40 : 49, 36)}
 
-              {/* L-Shaped Kitchen (Right Rear) */}
+              {/* L-Shaped Kitchen (Beside Bath Pod on 40FT, Right Rear on 20FT) */}
               {showKitchen &&
                 renderContLKitchen(
-                  isContainer40ft ? shellX + 134 : shellX + 126,
+                  isContainer40ft ? (showBath ? part1BedX + 43 : part1BedX + 3) : shellX + 126,
                   shellY + 3,
-                  50,
+                  isContainer40ft ? 44 : 50,
                   16,
                   15,
                   34,
@@ -991,7 +1040,7 @@ export function FloorPlanDiagram({
               {/* Lounge Sofa OR Bistro Dining (Right Front, opposite Kitchen — zero overlap) */}
               {isOneBedLounge || hasLivingSofa ? (
                 isContainer40ft ? (
-                  renderDetailedSofa(shellX + 190, shellY + 5, 44, 16, 'south')
+                  renderContFrontSofa(shellX + 168, shellY + shellH - 20, 44, 16)
                 ) : (
                   renderContFrontSofa(shellX + 128, shellY + shellH - 19, 44, 16)
                 )

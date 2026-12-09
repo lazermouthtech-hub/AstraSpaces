@@ -5407,11 +5407,21 @@ export function buildHomeModel(
             stainlessMat
           );
           ovenFrame.position.set(bx, ovenY, rearDoorFaceZ);
+          const ovenCavity = new THREE.Mesh(
+            new THREE.BoxGeometry(bayW - 0.075, ovenH * 0.56, 0.006),
+            toeKickMat
+          );
+          ovenCavity.position.set(bx, ovenY - ovenH * 0.10, rearDoorFaceZ + 0.007);
+          const ovenRack = new THREE.Mesh(
+            new THREE.BoxGeometry(bayW - 0.10, 0.006, 0.008),
+            stainlessMat
+          );
+          ovenRack.position.set(bx, ovenY - ovenH * 0.14, rearDoorFaceZ + 0.009);
           const ovenGlass = new THREE.Mesh(
             new THREE.BoxGeometry(bayW - 0.045, ovenH * 0.62, 0.008),
             materials.applianceGlassMaterial
           );
-          ovenGlass.position.set(bx, ovenY - ovenH * 0.10, rearDoorFaceZ + 0.012);
+          ovenGlass.position.set(bx, ovenY - ovenH * 0.10, rearDoorFaceZ + 0.013);
           const ovenPull = new THREE.Mesh(
             new THREE.CylinderGeometry(0.007, 0.007, bayW - 0.07, 10),
             stainlessMat
@@ -5433,7 +5443,7 @@ export function buildHomeModel(
             kGroup.add(knob);
           });
 
-          kGroup.add(panDrawer, panHandle, ovenFrame, ovenGlass, ovenPull, ledClock);
+          kGroup.add(panDrawer, panHandle, ovenFrame, ovenCavity, ovenRack, ovenGlass, ovenPull, ledClock);
         } else {
           const doorPanel = new THREE.Mesh(
             new THREE.BoxGeometry(bayW, bodyH - 0.012, frontThick),
@@ -5945,11 +5955,30 @@ export function buildHomeModel(
         );
         pot.position.set(cornerX, counterTopY + 0.045, cornerZ);
         const foliage = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.058, 0),
-          new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.78 })
+          new THREE.DodecahedronGeometry(0.058, 1),
+          new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.72 })
         );
         foliage.position.set(cornerX, counterTopY + 0.115, cornerZ);
-        kGroup.add(canister, canisterLid, pot, foliage);
+
+        // Sleek brushed stainless & matte gooseneck electric kettle near rear corner
+        const kettleX = returnCabCenterX + innerDir * 0.08;
+        const kettleZ = kitchenRearZ + 0.36;
+        const kettleBody = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.048, 0.058, 0.145, 18),
+          stainlessMat
+        );
+        kettleBody.position.set(kettleX, counterTopY + 0.074, kettleZ);
+        const kettleLid = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.044, 0.048, 0.012, 16),
+          toeKickMat
+        );
+        kettleLid.position.set(kettleX, counterTopY + 0.15, kettleZ);
+        const kettleHandle = new THREE.Mesh(
+          new THREE.BoxGeometry(0.014, 0.09, 0.022),
+          toeKickMat
+        );
+        kettleHandle.position.set(kettleX - innerDir * 0.058, counterTopY + 0.085, kettleZ);
+        kGroup.add(canister, canisterLid, pot, foliage, kettleBody, kettleLid, kettleHandle);
       } else {
         if (leftSlabW >= 0.30) {
           const prepX = startX + Math.min(0.24, leftSlabW * 0.45);
@@ -9524,21 +9553,154 @@ export function buildHomeModel(
       const buildCompactContBed = (cx: number, cz: number, bedW: number, bedL: number, facing: 'east' | 'west') => {
         const grp = new THREE.Group();
         const dirX = facing === 'east' ? 1 : -1;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(bedL, 0.22, bedW), materials.sofaWoodFrameMaterial);
-        frame.position.set(cx, cFloorY + 0.11, cz);
-        const mattress = new THREE.Mesh(new THREE.BoxGeometry(bedL - 0.05, 0.22, bedW - 0.05), materials.bedLinenMaterial);
-        mattress.position.set(cx, cFloorY + 0.33, cz);
-        const duvet = new THREE.Mesh(new THREE.BoxGeometry((bedL - 0.06) * 0.68, 0.10, bedW - 0.04), materials.bedDuvetMaterial);
-        duvet.position.set(cx + dirX * bedL * 0.14, cFloorY + 0.47, cz);
-        const headX = cx - dirX * (bedL / 2 - 0.04);
-        const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.92, bedW + 0.06), materials.sofaWoodFrameMaterial);
-        headboard.position.set(headX, cFloorY + 0.46, cz);
-        [-bedW * 0.24, bedW * 0.24].forEach((pz) => {
-          const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.44), materials.bedLinenMaterial);
-          pillow.position.set(cx - dirX * (bedL / 2 - 0.26), cFloorY + 0.48, cz + pz);
-          grp.add(pillow);
+        const woodMat = materials.nightstandWoodMaterial || materials.sofaWoodFrameMaterial;
+        const metalLegMat = materials.sofaLegMaterial || materials.chassisMaterial;
+        const cushionMat = materials.sofaBoucleMaterial || materials.bedLinenMaterial;
+
+        // 1. Recessed shadow-gap plinth & tapered legs
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(bedL - 0.18, 0.09, bedW - 0.18), metalLegMat);
+        plinth.position.set(cx, cFloorY + 0.045, cz);
+        plinth.castShadow = true;
+
+        // 2. Floating timber bed frame platform + perimeter trim lip
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(bedL, 0.13, bedW), woodMat);
+        frame.position.set(cx, cFloorY + 0.155, cz);
+        frame.castShadow = true;
+        frame.receiveShadow = true;
+
+        // 3. Layered orthopedic mattress + pillow-top crown
+        const matW = bedW - 0.06;
+        const matL = bedL - 0.07;
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(matL, 0.19, matW), materials.bedLinenMaterial);
+        mattress.position.set(cx + dirX * 0.015, cFloorY + 0.315, cz);
+        mattress.castShadow = true;
+        mattress.receiveShadow = true;
+        const pillowTop = new THREE.Mesh(new THREE.BoxGeometry(matL - 0.04, 0.04, matW - 0.04), materials.bedLinenMaterial);
+        pillowTop.position.set(cx + dirX * 0.015, cFloorY + 0.425, cz);
+
+        // 4. Crisp folded sheet turnover + Draped soft duvet + Chunky knit foot throw
+        const duvetL = matL * 0.68;
+        const duvetCX = cx + dirX * (matL / 2 - duvetL / 2 + 0.02);
+        const turnoverBand = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 0.085, matW + 0.015),
+          materials.bedLinenMaterial
+        );
+        turnoverBand.position.set(duvetCX - dirX * (duvetL / 2 - 0.05), cFloorY + 0.455, cz);
+
+        const duvet = new THREE.Mesh(
+          new THREE.BoxGeometry(duvetL, 0.08, matW + 0.02),
+          materials.bedDuvetMaterial
+        );
+        duvet.position.set(duvetCX, cFloorY + 0.455, cz);
+        duvet.castShadow = true;
+        duvet.receiveShadow = true;
+
+        // Wrapped duvet side overhangs
+        [-1, 1].forEach((sideZ) => {
+          const drape = new THREE.Mesh(
+            new THREE.BoxGeometry(duvetL - 0.04, 0.12, 0.022),
+            materials.bedDuvetMaterial
+          );
+          drape.position.set(duvetCX, cFloorY + 0.40, cz + sideZ * (matW / 2 + 0.01));
+          grp.add(drape);
         });
-        grp.add(frame, mattress, duvet, headboard);
+
+        // Folded accent throw blanket near foot of bed
+        const throwL = matL * 0.25;
+        const throwX = cx + dirX * (matL / 2 - throwL / 2 - 0.04);
+        const throwTop = new THREE.Mesh(
+          new THREE.BoxGeometry(throwL, 0.028, matW + 0.04),
+          materials.bedAccentThrowMaterial
+        );
+        throwTop.position.set(throwX, cFloorY + 0.50, cz);
+        throwTop.castShadow = true;
+        [-1, 1].forEach((sideZ) => {
+          const throwSide = new THREE.Mesh(
+            new THREE.BoxGeometry(throwL - 0.01, 0.14, 0.024),
+            materials.bedAccentThrowMaterial
+          );
+          throwSide.position.set(throwX, cFloorY + 0.43, cz + sideZ * (matW / 2 + 0.02));
+          grp.add(throwSide);
+        });
+
+        // 5. Channel-tufted upholstered headboard + timber frame + warm reading sconces
+        const headX = cx - dirX * (bedL / 2 - 0.035);
+        const headboard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.96, bedW + 0.06), woodMat);
+        headboard.position.set(headX, cFloorY + 0.50, cz);
+        headboard.castShadow = true;
+        headboard.receiveShadow = true;
+
+        const panelCount = 4;
+        const panelGap = 0.012;
+        const panelW = (bedW - panelGap * (panelCount + 1)) / panelCount;
+        for (let pi = 0; pi < panelCount; pi++) {
+          const pz = cz - bedW / 2 + panelGap + panelW / 2 + pi * (panelW + panelGap);
+          const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.58, panelW), cushionMat);
+          tuft.position.set(headX + dirX * 0.042, cFloorY + 0.66, pz);
+          tuft.castShadow = true;
+          grp.add(tuft);
+        }
+
+        // Architectural bedside reading LED sconces mounted on headboard wing
+        [-bedW * 0.44, bedW * 0.44].forEach((sz) => {
+          const sconceBar = new THREE.Mesh(
+            new THREE.BoxGeometry(0.022, 0.14, 0.024),
+            materials.lampGlowMaterial
+          );
+          sconceBar.position.set(headX + dirX * 0.048, cFloorY + 0.82, cz + sz);
+          grp.add(sconceBar);
+        });
+
+        // 6. Tiered Plush Pillows + Sham Cushions + Central Lumbar Bolster
+        [-bedW * 0.24, bedW * 0.24].forEach((pz) => {
+          const backSham = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.24, 0.44),
+            materials.bedDuvetMaterial
+          );
+          backSham.position.set(headX + dirX * 0.15, cFloorY + 0.55, cz + pz);
+          backSham.rotation.z = -dirX * 0.28;
+          backSham.castShadow = true;
+
+          const frontPillow = new THREE.Mesh(
+            new THREE.BoxGeometry(0.30, 0.12, 0.42),
+            materials.bedLinenMaterial
+          );
+          frontPillow.position.set(headX + dirX * 0.28, cFloorY + 0.49, cz + pz);
+          frontPillow.rotation.z = -dirX * 0.14;
+          frontPillow.castShadow = true;
+          grp.add(backSham, frontPillow);
+        });
+
+        const bolster = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.065, 0.065, bedW * 0.44, 14),
+          materials.bedAccentThrowMaterial
+        );
+        bolster.rotation.x = Math.PI / 2;
+        bolster.position.set(headX + dirX * 0.44, cFloorY + 0.49, cz);
+        bolster.castShadow = true;
+
+        // 7. Compact floating nightstand + warm globe bedside lamp when front clearance allows
+        if (cz + bedW / 2 + 0.34 < cFrontZ - 0.12) {
+          const nsX = headX + dirX * 0.18;
+          const nsZ = cz + bedW / 2 + 0.16;
+          const nightStand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.24), woodMat);
+          nightStand.position.set(nsX, cFloorY + 0.36, nsZ);
+          nightStand.castShadow = true;
+          nightStand.receiveShadow = true;
+          const lampStem = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.036, 0.044, 0.08, 14),
+            materials.ceramicVesselMaterial
+          );
+          lampStem.position.set(nsX, cFloorY + 0.455, nsZ);
+          const lampShade = new THREE.Mesh(
+            new THREE.SphereGeometry(0.068, 16, 12),
+            materials.lampGlowMaterial
+          );
+          lampShade.position.set(nsX, cFloorY + 0.54, nsZ);
+          grp.add(nightStand, lampStem, lampShade);
+        }
+
+        grp.add(plinth, frame, mattress, pillowTop, turnoverBand, duvet, throwTop, headboard, bolster);
         interiorGroup.add(grp);
       };
 
@@ -10355,24 +10517,314 @@ export function buildHomeModel(
         });
       };
 
-      const buildCompactContSofa = (sx: number, sofaW: number, facing: 'south' | 'north' = 'south', withCoffeeTable = true) => {
+      const buildCompactContSofa = (
+        sx: number,
+        sofaW: number,
+        facing: 'south' | 'north' | 'east' | 'west' = 'south',
+        withCoffeeTable = true,
+        zOverride?: number
+      ) => {
         const fabricMat = materials.sofaBoucleMaterial || materials.furnitureFabricMaterial;
+        const woodMat = materials.sofaWoodFrameMaterial || materials.nightstandWoodMaterial;
+        const legMat = materials.sofaLegMaterial || materials.chassisMaterial;
         const isNorth = facing === 'north';
-        const dirZ = isNorth ? -1 : 1;
-        const sz = isNorth ? cFrontZ - 0.38 : cRearZ + 0.44;
-        const base = new THREE.Mesh(new THREE.BoxGeometry(sofaW, 0.34, 0.68), fabricMat);
-        base.position.set(sx, cFloorY + 0.17, sz);
-        const back = new THREE.Mesh(new THREE.BoxGeometry(sofaW, 0.42, 0.13), fabricMat);
-        back.position.set(sx, cFloorY + 0.54, sz - dirZ * 0.275);
-        interiorGroup.add(base, back);
+        const isEast = facing === 'east';
+        const isWest = facing === 'west';
+        const sz =
+          zOverride !== undefined
+            ? zOverride
+            : isNorth
+            ? cFrontZ - 0.38
+            : isEast || isWest
+            ? 0.14
+            : cRearZ + 0.44;
+        const sofaGrp = new THREE.Group();
+        // Local +Z always points out from backrest toward the front facing direction
+        sofaGrp.position.set(sx, 0, sz);
+        sofaGrp.rotation.y = isNorth ? Math.PI : isEast ? Math.PI / 2 : isWest ? -Math.PI / 2 : 0;
+
+        // 4 tapered metal legs
+        [-sofaW / 2 + 0.10, sofaW / 2 - 0.10].forEach((lx) => {
+          [-0.24, 0.24].forEach((lz) => {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.012, 0.12, 10), legMat);
+            leg.position.set(lx, cFloorY + 0.06, lz);
+            sofaGrp.add(leg);
+          });
+        });
+
+        // Timber plinth
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(sofaW, 0.05, 0.66), woodMat);
+        plinth.position.set(0, cFloorY + 0.145, 0);
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        sofaGrp.add(plinth);
+
+        // Track armrests + outer wood trim
+        const armW = 0.10;
+        const seatSpanW = sofaW - armW * 2;
+        [-1, 1].forEach((side) => {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(armW, 0.38, 0.66), fabricMat);
+          arm.position.set(side * (sofaW / 2 - armW / 2), cFloorY + 0.36, 0);
+          arm.castShadow = true;
+          arm.receiveShadow = true;
+          sofaGrp.add(arm);
+        });
+
+        // Segmented bouclé seat & reclined backrest cushions
+        const cushCount = seatSpanW >= 1.45 ? 3 : 2;
+        const cushGap = 0.015;
+        const cushW = (seatSpanW - cushGap * (cushCount + 1)) / cushCount;
+        for (let ci = 0; ci < cushCount; ci++) {
+          const cxOff = -seatSpanW / 2 + cushGap + cushW / 2 + ci * (cushW + cushGap);
+          const seat = new THREE.Mesh(new THREE.BoxGeometry(cushW, 0.15, 0.56), fabricMat);
+          seat.position.set(cxOff, cFloorY + 0.245, 0.04);
+          seat.castShadow = true;
+          seat.receiveShadow = true;
+
+          const backCush = new THREE.Mesh(new THREE.BoxGeometry(cushW, 0.36, 0.13), fabricMat);
+          backCush.position.set(cxOff, cFloorY + 0.46, -0.22);
+          backCush.rotation.x = -0.11;
+          backCush.castShadow = true;
+          sofaGrp.add(seat, backCush);
+        }
+
+        // Solid upholstered back frame shell
+        const backShell = new THREE.Mesh(new THREE.BoxGeometry(sofaW, 0.42, 0.09), fabricMat);
+        backShell.position.set(0, cFloorY + 0.38, -0.295);
+        backShell.castShadow = true;
+
+        // Dual architectural accent cushions + draped throw blanket
+        const pilL = new THREE.Mesh(
+          new THREE.BoxGeometry(0.28, 0.26, 0.10),
+          materials.sofaCushionAccent1 || fabricMat
+        );
+        pilL.position.set(-seatSpanW * 0.34, cFloorY + 0.43, -0.10);
+        pilL.rotation.y = 0.38;
+        pilL.rotation.x = -0.22;
+
+        const pilR = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26, 0.24, 0.09),
+          materials.sofaCushionAccent2 || fabricMat
+        );
+        pilR.position.set(seatSpanW * 0.33, cFloorY + 0.42, -0.10);
+        pilR.rotation.y = -0.35;
+        pilR.rotation.x = -0.20;
+
+        const drapeThrow = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, 0.20, 0.42),
+          materials.sofaThrowBlanketMaterial || materials.bedAccentThrowMaterial
+        );
+        drapeThrow.position.set(sofaW / 2 - armW / 2 - 0.02, cFloorY + 0.42, 0.04);
+
+        sofaGrp.add(backShell, pilL, pilR, drapeThrow);
+
         if (withCoffeeTable) {
-          const tbl = new THREE.Mesh(
-            new THREE.BoxGeometry(Math.min(0.76, sofaW * 0.54), 0.28, 0.34),
+          const tblW = Math.min(0.82, sofaW * 0.54);
+          const tblZ = isEast || isWest ? 0.61 : 0.58;
+          const tblTop = new THREE.Mesh(
+            new THREE.BoxGeometry(tblW, 0.036, 0.38),
             materials.travertineTableMaterial
           );
-          tbl.position.set(sx, cFloorY + 0.14, sz + dirZ * 0.58);
-          interiorGroup.add(tbl);
+          tblTop.position.set(0, cFloorY + 0.28, tblZ);
+          tblTop.castShadow = true;
+          tblTop.receiveShadow = true;
+
+          [-tblW * 0.28, tblW * 0.28].forEach((px) => {
+            const leg = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.06, 0.075, 0.265, 16),
+              materials.travertineTableMaterial
+            );
+            leg.position.set(px, cFloorY + 0.1325, tblZ);
+            leg.castShadow = true;
+            sofaGrp.add(leg);
+          });
+
+          // Architectural candle & ceramic vessel tray styling
+          const tray = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.10, 0.012, 18),
+            materials.ceramicVesselMaterial
+          );
+          tray.position.set(-tblW * 0.14, cFloorY + 0.304, tblZ);
+          const vase = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.032, 0.044, 0.095, 14),
+            materials.ceramicVesselMaterial
+          );
+          vase.position.set(tblW * 0.16, cFloorY + 0.345, tblZ - 0.03);
+          sofaGrp.add(tblTop, tray, vase);
         }
+
+        interiorGroup.add(sofaGrp);
+      };
+
+      const buildCompactContTvConsole = (
+        mountX: number,
+        mountZ: number,
+        facing: 'west' | 'east' | 'south',
+        consoleLen = 1.06,
+        credenzaDepth = 0.24
+      ) => {
+        const tvGrp = new THREE.Group();
+        const isWest = facing === 'west';
+        const isEast = facing === 'east';
+        tvGrp.position.set(mountX, cFloorY, mountZ);
+        tvGrp.rotation.y = isWest ? -Math.PI / 2 : isEast ? Math.PI / 2 : 0;
+
+        const woodMat =
+          materials.cabinetWoodNicheMaterial ||
+          materials.sofaWoodFrameMaterial ||
+          materials.nightstandWoodMaterial;
+        const bodyMat = materials.chassisMaterial;
+        const quartzMat = materials.countertopMaterial || materials.travertineTableMaterial;
+        const trimMat = materials.metalTrimMaterial;
+        const bowlMat = materials.ceramicVesselMaterial;
+
+        // 1. Acoustic Slatted Feature Backer Panel
+        const panelW = consoleLen - 0.04;
+        const panelH = 1.28;
+        const panelBack = new THREE.Mesh(
+          new THREE.BoxGeometry(panelW, panelH, 0.012),
+          bodyMat
+        );
+        panelBack.position.set(0, 0.34 + panelH / 2, 0.006);
+        panelBack.castShadow = true;
+        panelBack.receiveShadow = true;
+        tvGrp.add(panelBack);
+
+        const slatCount = 12;
+        const slatStep = panelW / (slatCount + 1);
+        for (let si = 1; si <= slatCount; si++) {
+          const sxOff = -panelW / 2 + si * slatStep;
+          const slat = new THREE.Mesh(
+            new THREE.BoxGeometry(0.028, panelH - 0.04, 0.014),
+            woodMat
+          );
+          slat.position.set(sxOff, 0.34 + panelH / 2, 0.015);
+          tvGrp.add(slat);
+        }
+
+        // 2. Floating Fluted Timber & Quartz Media Credenza Console
+        const credH = 0.22;
+        const credY = 0.45;
+        const credBody = new THREE.Mesh(
+          new THREE.BoxGeometry(consoleLen, credH, credenzaDepth),
+          woodMat
+        );
+        credBody.position.set(0, credY, credenzaDepth / 2 + 0.012);
+        credBody.castShadow = true;
+        credBody.receiveShadow = true;
+
+        const credTop = new THREE.Mesh(
+          new THREE.BoxGeometry(consoleLen + 0.02, 0.024, credenzaDepth + 0.015),
+          quartzMat
+        );
+        credTop.position.set(0, credY + credH / 2 + 0.012, credenzaDepth / 2 + 0.012);
+        credTop.castShadow = true;
+        credTop.receiveShadow = true;
+
+        const drawerGap = new THREE.Mesh(
+          new THREE.BoxGeometry(0.006, credH - 0.03, 0.006),
+          bodyMat
+        );
+        drawerGap.position.set(0, credY, credenzaDepth + 0.013);
+        [-consoleLen * 0.25, consoleLen * 0.25].forEach((hx) => {
+          const pull = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.012, 0.016),
+            materials.brassHandleMaterial || trimMat
+          );
+          pull.position.set(hx, credY + 0.04, credenzaDepth + 0.018);
+          tvGrp.add(pull);
+        });
+
+        const underLed = new THREE.Mesh(
+          new THREE.BoxGeometry(consoleLen - 0.08, 0.01, 0.012),
+          materials.ledStripMaterial
+        );
+        underLed.position.set(0, credY - credH / 2 - 0.004, credenzaDepth * 0.45 + 0.012);
+
+        const vase = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.044, 0.11, 14),
+          bowlMat
+        );
+        vase.position.set(consoleLen * 0.34, credY + credH / 2 + 0.024 + 0.055, credenzaDepth * 0.55 + 0.012);
+        vase.castShadow = true;
+
+        const bookStack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.20, 0.034, 0.14),
+          materials.sofaCushionAccent1 || trimMat
+        );
+        bookStack.position.set(-consoleLen * 0.30, credY + credH / 2 + 0.024 + 0.017, credenzaDepth * 0.55 + 0.012);
+        bookStack.castShadow = true;
+
+        // 3. Cinema Hi-Fi Soundbar
+        const sbW = Math.min(0.76, consoleLen * 0.72);
+        const sbH = 0.052;
+        const sbD = 0.07;
+        const sbY = 0.76;
+        const soundbar = new THREE.Mesh(
+          new THREE.BoxGeometry(sbW, sbH, sbD),
+          bodyMat
+        );
+        soundbar.position.set(0, sbY, 0.022 + sbD / 2);
+        soundbar.castShadow = true;
+        const sbTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(sbW, 0.006, sbD + 0.004),
+          trimMat
+        );
+        sbTrim.position.set(0, sbY + sbH / 2, 0.022 + sbD / 2);
+
+        // 4. Wall-Mounted 4K OLED Smart TV
+        const tvW = Math.min(0.96, consoleLen - 0.08);
+        const tvH = 0.55;
+        const tvY = 1.16;
+        const bracket = new THREE.Mesh(
+          new THREE.BoxGeometry(0.36, 0.26, 0.026),
+          bodyMat
+        );
+        bracket.position.set(0, tvY, 0.032);
+
+        const tvChassis = new THREE.Mesh(
+          new THREE.BoxGeometry(tvW, tvH, 0.024),
+          bodyMat
+        );
+        tvChassis.position.set(0, tvY, 0.052);
+        tvChassis.castShadow = true;
+
+        const tvGlass = new THREE.Mesh(
+          new THREE.BoxGeometry(tvW - 0.024, tvH - 0.024, 0.005),
+          materials.applianceGlassMaterial
+        );
+        tvGlass.position.set(0, tvY, 0.065);
+
+        const tvGlow = new THREE.Mesh(
+          new THREE.BoxGeometry(tvW + 0.03, tvH + 0.03, 0.008),
+          materials.ledStripMaterial
+        );
+        tvGlow.position.set(0, tvY, 0.035);
+
+        [-tvW / 2, tvW / 2].forEach((bx) => {
+          const bezel = new THREE.Mesh(
+            new THREE.BoxGeometry(0.008, tvH, 0.026),
+            trimMat
+          );
+          bezel.position.set(bx, tvY, 0.052);
+          tvGrp.add(bezel);
+        });
+
+        tvGrp.add(
+          credBody,
+          credTop,
+          drawerGap,
+          underLed,
+          vase,
+          bookStack,
+          soundbar,
+          sbTrim,
+          bracket,
+          tvChassis,
+          tvGlass,
+          tvGlow
+        );
+        interiorGroup.add(tvGrp);
       };
 
       const buildCompactContBistro = (bx: number) => {
@@ -10515,9 +10967,11 @@ export function buildHomeModel(
         addContDoorPanel(partX, doorZ);
         addContWall(partX, (doorZ + 0.36 + cFrontZ) / 2, cWallT, cFrontZ - (doorZ + 0.36));
 
-        const bedL = is40ft ? 1.96 : 1.84;
-        const bedW = is40ft ? 1.44 : 1.36;
-        buildCompactContBed(cLeftX + bedL / 2 + 0.04, cRearZ + bedW / 2 + 0.04, bedW, bedL, 'east');
+        if (Boolean(state.hasLuxuryBedSuite)) {
+          const bedL = is40ft ? 1.96 : 1.84;
+          const bedW = is40ft ? 1.44 : 1.36;
+          buildCompactContBed(cLeftX + bedL / 2 + 0.04, cRearZ + bedW / 2 + 0.04, bedW, bedL, 'east');
+        }
 
         if (state.hasWardrobe) {
           const wr = new THREE.Mesh(new THREE.BoxGeometry(0.40, 2.05, 0.94), materials.cabinetMaterial);
@@ -10532,11 +10986,19 @@ export function buildHomeModel(
           buildCompactContBath(bathCenterX, cRearZ + bathD / 2, bathW, bathD);
         }
 
+        const bathOuterRightX = hasBathWanted
+          ? bathCenterX + bathW / 2 + cWallT / 2
+          : partX + cWallT / 2;
+
         if (hasKitchenWanted) {
           if (is40ft) {
-            buildCompactContKitchen(0.52, 2.92, hasRearKitchenWindow, {
+            const kStartX = bathOuterRightX + 0.008;
+            const kEndX = kStartX + 2.02;
+            buildCompactContKitchen(kStartX, kEndX, false, {
               returnSide: 'right',
-              sinkAlignX: 1.70,
+              sinkAlignX: (kStartX + kEndX - 0.36) / 2,
+              armZ: 1.56,
+              dinerExtensionLength: 0.42,
             });
           } else {
             buildCompactContKitchen(1.22, 2.90, hasRearKitchenWindow, {
@@ -10549,30 +11011,32 @@ export function buildHomeModel(
 
         if (effectiveContPlan === 'container-1bed-lounge' || state.hasLivingSofa) {
           if (is40ft) {
-            buildCompactContSofa(4.25, 2.00, 'south');
+            buildCompactContSofa(3.15, 1.95, 'north', true);
           } else {
             buildCompactContSofa(2.05, 1.38, 'north', false);
           }
         } else {
-          buildCompactContBistro(is40ft ? 2.05 : 2.05);
+          buildCompactContBistro(is40ft ? 2.45 : 2.05);
         }
 
         if (state.hasTvConsole) {
-          const tvScreen = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.84), materials.chassisMaterial);
-          const tvMountX = hasBathWanted ? bathCenterX + bathW / 2 + 0.05 : partX + 0.05;
-          tvScreen.position.set(tvMountX, cFloorY + 1.46, -0.44);
-          interiorGroup.add(tvScreen);
+          if (is40ft) {
+            buildCompactContTvConsole(2.95, cRearZ, 'south', 1.12, 0.25);
+          } else {
+            const tvMountX = hasBathWanted ? bathCenterX + bathW / 2 + cWallT / 2 : partX + cWallT / 2;
+            buildCompactContTvConsole(tvMountX, -0.44, 'east', 0.96, 0.20);
+          }
         }
 
         if (state.hasRelaxationChair) {
           if (is40ft) {
-            buildRelaxationChair(interiorGroup, cRightX - 0.48, cFloorY, cFrontZ - 0.48, -Math.PI * 0.72);
+            buildRelaxationChair(interiorGroup, cRightX - 0.56, cFloorY, cRearZ + 0.52, -Math.PI * 0.28);
           } else {
             buildRelaxationChair(interiorGroup, cLeftX + 0.46, cFloorY, cFrontZ - 0.46, Math.PI * 0.72);
           }
         }
       } else if (effectiveContPlan === 'container-2bed-split') {
-        // Dual-End Private Bedrooms Flanking Central Compact Toilet/Bath, L-Shaped Kitchen & Lounge (40FT)
+        // Dual-End Private Bedrooms Flanking Central Compact Toilet/Bath, Kitchenette beside Bath Pod & Lounge (40FT)
         const westPartX = -2.75;
         const eastPartX = 2.75;
         const doorZ = cFrontZ - 0.42;
@@ -10583,8 +11047,10 @@ export function buildHomeModel(
           addContWall(px, (doorZ + 0.36 + cFrontZ) / 2, cWallT, cFrontZ - (doorZ + 0.36));
         });
 
-        buildCompactContBed(cLeftX + 1.00, cRearZ + 0.72, 1.34, 1.88, 'east');
-        buildCompactContBed(eastPartX + 1.00, cRearZ + 0.72, 1.34, 1.88, 'east');
+        if (Boolean(state.hasLuxuryBedSuite)) {
+          buildCompactContBed(cLeftX + 1.00, cRearZ + 0.72, 1.34, 1.88, 'east');
+          buildCompactContBed(eastPartX + 1.00, cRearZ + 0.72, 1.34, 1.88, 'east');
+        }
 
         if (state.hasWardrobe) {
           const wr = new THREE.Mesh(new THREE.BoxGeometry(0.40, 2.05, 0.94), materials.cabinetMaterial);
@@ -10592,37 +11058,51 @@ export function buildHomeModel(
           interiorGroup.add(wr);
         }
 
+        const bathW = 1.30;
+        const bathCenterX = westPartX + 0.66;
         if (hasBathWanted) {
-          buildCompactContBath(westPartX + 0.66, cRearZ + 0.61, 1.30, 1.22);
+          buildCompactContBath(bathCenterX, cRearZ + 0.61, bathW, 1.22);
         }
+        const bathOuterRightX = hasBathWanted
+          ? bathCenterX + bathW / 2 + cWallT / 2
+          : westPartX + cWallT / 2;
         if (hasKitchenWanted) {
-          buildCompactContKitchen(0.28, 2.68, hasRearKitchenWindow, {
+          const kStartX = bathOuterRightX + 0.008;
+          const kEndX = kStartX + 2.02;
+          buildCompactContKitchen(kStartX, kEndX, false, {
             returnSide: 'right',
-            sinkAlignX: 1.45,
-            hasReturnWallBacksplash: true,
+            sinkAlignX: (kStartX + kEndX - 0.36) / 2,
+            armZ: 1.56,
+            dinerExtensionLength: 0.42,
           });
         }
         if (state.hasLivingSofa) {
-          buildCompactContSofa(1.70, 1.65, 'north', false);
+          buildCompactContSofa(1.00, 1.24, 'east', true, 0.18);
         }
-        if (state.hasTvConsole && hasBathWanted) {
-          const tvScreen = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.84), materials.chassisMaterial);
-          tvScreen.position.set(westPartX + 1.82, cFloorY + 1.46, -0.44);
-          interiorGroup.add(tvScreen);
+        if (Boolean(state.hasTvConsole)) {
+          buildCompactContTvConsole(eastPartX - cWallT / 2, -0.39, 'west', 1.06, 0.24);
         }
         if (state.hasRelaxationChair) {
-          buildRelaxationChair(interiorGroup, -0.22, cFloorY, cFrontZ - 0.46, Math.PI * 0.78);
+          buildRelaxationChair(interiorGroup, 1.88, cFloorY, cRearZ + 0.44, -Math.PI * 0.12);
         }
       }
 
       // Optional HVAC Mini-Split System (Indoor Head + Exterior Condenser)
       if (Boolean(state.hasHvacMiniSplit) || Boolean(state.hasAirConditionerUnit)) {
-        const acX = is40ft ? -1.4 : 0;
+        const acX = is40ft ? 1.45 : 0;
         const indoorAc = createDetailedIndoorAcUnit(acX, cFloorY + height - 0.34, cRearZ + 0.12, 0);
         interiorGroup.add(indoorAc);
         const outdoorAc = createDetailedOutdoorAcUnit(acX, 0.56, -depth / 2, 0.86, 0.65, 0.34, 0.08);
         rootGroup.add(outdoorAc);
       }
+
+      // Architectural Shadow-Gap Skirting Trim along Shipping Container Rear & Side Walls
+      const skirtMat = materials.sofaLegMaterial || materials.chassisMaterial;
+      const rearSkirt = new THREE.Mesh(new THREE.BoxGeometry(length - 0.24, 0.055, 0.012), skirtMat);
+      rearSkirt.position.set(0, cFloorY + 0.0275, cRearZ + 0.006);
+      const leftSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.055, depth - 0.24), skirtMat);
+      leftSkirt.position.set(cLeftX + 0.006, cFloorY + 0.0275, 0);
+      interiorGroup.add(rearSkirt, leftSkirt);
 
       // Interior LED Recessed Ceiling Downlights + Warm/Day PointLights
       const cLights = is40ft ? 5 : 3;
@@ -11626,7 +12106,19 @@ export function buildHomeModel(
       isDuplex ? 3.2 : 1.1,
       isDuplex ? 0 : isExpandable ? -houseDepth / 2 + 1.1 : modelSeries === 'space-capsule' ? 0 : depth > 4 ? 0.4 : -effectiveDepth / 4
     ),
-    living: new THREE.Vector3(isExpandable ? -0.10 : 0, 0.8, isExpandable ? 1.45 : 0.45),
+    living: new THREE.Vector3(
+      isExpandable
+        ? -0.10
+        : isShippingContainer && state.floorPlan === 'container-2bed-split'
+        ? 1.50
+        : 0,
+      0.8,
+      isExpandable
+        ? 1.45
+        : isShippingContainer && state.floorPlan === 'container-2bed-split'
+        ? 0.08
+        : 0.45
+    ),
   };
 
   return {

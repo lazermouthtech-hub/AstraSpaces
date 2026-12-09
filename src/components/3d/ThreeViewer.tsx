@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CustomizationState, LightingMode, ViewPerspective } from '../../types';
 import { BASE_MODELS } from '../../data/models';
 import { FLOORING_OPTIONS, VENETIAN_BLIND_COLORS } from '../../data/options';
@@ -14,6 +15,13 @@ import {
   findNearestWaypointId,
   ExpandableRoomWaypoint,
 } from './expandableNavigation';
+import {
+  AddonStateSnapshot,
+  createAddonStateSnapshot,
+  detectNewlyAddedAddon,
+  measureSubgroupBounds,
+  computeAddonCameraFocus,
+} from './addonFocus';
 import {
   Sun,
   Sunset,
@@ -247,22 +255,45 @@ function optimizeBuiltHomeModelForViewer(
   homeModel: BuiltHomeModel,
   materials?: MaterialLibrary | null
 ) {
-  // Interior furniture does not need expensive directional shadow casting
+  // Enable crisp architectural shadow receiving & casting for substantial interior furniture/millwork
+  // while keeping glass, emissive strips, and micro-hardware exempt from shadow-map draw cost
   homeModel.interiorGroup.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      (child as THREE.Mesh).castShadow = false;
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const stdMat = mat as THREE.MeshStandardMaterial | undefined;
+    const isTransparentOrEmissive =
+      Boolean(stdMat?.transparent) ||
+      Boolean(stdMat?.emissiveIntensity && stdMat.emissiveIntensity > 0.25);
+
+    if (!mesh.geometry.boundingSphere) {
+      mesh.geometry.computeBoundingSphere();
+    }
+    const radius = mesh.geometry.boundingSphere?.radius ?? 0;
+
+    if (isTransparentOrEmissive || radius < 0.085) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = !Boolean(stdMat?.transparent);
+    } else {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
     }
   });
 
-  // Cap interior PointLights to 2 well-spaced fixtures to prevent multi-light PBR shader stalls while dragging
-  if (homeModel.interiorLights.length > 2) {
-    const keepIndices = new Set([0, homeModel.interiorLights.length - 1]);
+  // Cap interior PointLights to up to 3 evenly spaced fixtures for full-length interior warmth without shader stalls
+  if (homeModel.interiorLights.length > 3) {
+    const midIdx = Math.floor(homeModel.interiorLights.length / 2);
+    const keepIndices = new Set([0, midIdx, homeModel.interiorLights.length - 1]);
     homeModel.interiorLights.forEach((light, idx) => {
       if (keepIndices.has(idx)) {
-        light.intensity *= 1.35;
+        light.intensity *= 1.25;
       } else {
         light.parent?.remove(light);
       }
+    });
+  } else if (homeModel.interiorLights.length > 0) {
+    homeModel.interiorLights.forEach((light) => {
+      light.intensity *= 1.2;
     });
   }
 
@@ -462,6 +493,14 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
   const pendingWaypointIdRef = useRef<string | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
   const padActionRef = useRef<WalkPadAction>(null);
+  const prevAddonSnapshotRef = useRef<AddonStateSnapshot | null>(null);
+  const skipNextPerspectiveSnapRef = useRef<boolean>(false);
+  const latestCutawayRef = useRef<boolean>(cutawayMode);
+  latestCutawayRef.current = cutawayMode;
+  const latestRoofRemovedRef = useRef<boolean>(isRoofRemoved);
+  latestRoofRemovedRef.current = isRoofRemoved;
+  const latestRoofLiftRef = useRef<number>(roofLiftPercent);
+  latestRoofLiftRef.current = roofLiftPercent;
 
   const applyWaypointTarget = useCallback((wp: ExpandableRoomWaypoint) => {
     setActiveRoomId(wp.id);
@@ -510,6 +549,11 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
 
   // Update target camera based on perspective, model, and floor plan
   useEffect(() => {
+    if (skipNextPerspectiveSnapRef.current) {
+      skipNextPerspectiveSnapRef.current = false;
+      requestRenderRef.current();
+      return;
+    }
     isTransitioningRef.current = true;
     let length = 5.8;
     let depth = 2.4;
@@ -732,13 +776,22 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
       alpha: false,
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
+
+    // Subtle Studio IBL Reflections calibrated so metallic/quartz/glass catch crisp highlights without shifting canvas colors
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+    const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRenderTarget.texture;
+    scene.environmentIntensity = 0.24;
+    pmremGenerator.dispose();
 
     // Orbit Controls (Crisp, Low-Latency Rotate + Screen-Space Pan/Move)
     const controls = new OrbitControls(camera, canvas);
@@ -762,17 +815,18 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     _prevCamPos.copy(camera.position);
     controlsRef.current = controls;
 
-    // Global Daylight Illumination
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xf1f5f9, 0.9);
+    // Global Daylight Illumination (preserves exact initial crisp palette) + 2048px Soft Shadows
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0xf1f5f9, 0.82);
     hemiLight.position.set(0, 20, 0);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const dirLight = new THREE.DirectionalLight(0xfffaed, 2.2);
+    const dirLight = new THREE.DirectionalLight(0xfffaed, 2.15);
     dirLight.position.set(12, 18, 10);
     dirLight.castShadow = !isSoftwareGl;
-    dirLight.shadow.mapSize.width = 1024;
-    dirLight.shadow.mapSize.height = 1024;
+    const shadowRes = isSoftwareGl ? 1024 : 2048;
+    dirLight.shadow.mapSize.width = shadowRes;
+    dirLight.shadow.mapSize.height = shadowRes;
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 40;
     const d = 12;
@@ -780,15 +834,21 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
-    dirLight.shadow.bias = -0.0004;
-    dirLight.shadow.radius = 1.5;
+    dirLight.shadow.bias = -0.00025;
+    dirLight.shadow.normalBias = 0.02;
+    dirLight.shadow.radius = 2.2;
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
-    // Subtle soft fill light
-    const fillLight = new THREE.DirectionalLight(0xbfdbfe, 0.8);
+    // Cool sky fill light
+    const fillLight = new THREE.DirectionalLight(0xbfdbfe, 0.68);
     fillLight.position.set(-10, 12, -8);
     scene.add(fillLight);
+
+    // Subtle neutral silhouette rim light
+    const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.25);
+    rimLight.position.set(-10, 9, -14);
+    scene.add(rimLight);
 
     // Architectural Ground Grid & Shadow Receiver
     const groundGeo = new THREE.PlaneGeometry(60, 60);
@@ -1214,6 +1274,8 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
       podiumMat.dispose();
       gridHelper.dispose();
       controls.dispose();
+      scene.environment = null;
+      envRenderTarget.dispose();
       renderer.dispose();
       sceneRef.current = null;
       cameraRef.current = null;
@@ -1339,24 +1401,27 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
 
     if (lightingMode === 'daylight') {
       scene.background = new THREE.Color('#f8fafc');
+      scene.environmentIntensity = 0.24;
       hemiLight.color.setHex(0xe0f2fe);
       hemiLight.groundColor.setHex(0xf1f5f9);
-      hemiLight.intensity = 0.95;
+      hemiLight.intensity = 0.85;
 
       dirLight.color.setHex(0xfffbeb);
-      dirLight.intensity = 2.2;
+      dirLight.intensity = 2.15;
       dirLight.position.set(12, 18, 10);
     } else if (lightingMode === 'golden-hour') {
       scene.background = new THREE.Color('#fef3c7');
+      scene.environmentIntensity = 0.20;
       hemiLight.color.setHex(0xfde68a);
       hemiLight.groundColor.setHex(0xfef08a);
-      hemiLight.intensity = 0.8;
+      hemiLight.intensity = 0.78;
 
       dirLight.color.setHex(0xf97316);
-      dirLight.intensity = 2.8;
+      dirLight.intensity = 2.75;
       dirLight.position.set(18, 7, 12);
     } else if (lightingMode === 'night-ambient') {
       scene.background = new THREE.Color('#0b1120');
+      scene.environmentIntensity = 0.12;
       hemiLight.color.setHex(0x1e293b);
       hemiLight.groundColor.setHex(0x0f172a);
       hemiLight.intensity = 0.35;
@@ -1430,16 +1495,91 @@ export const ThreeViewer: React.FC<ThreeViewerProps> = React.memo(({
     };
 
     const homeModel = buildHomeModel(modelState, materials, lightingMode, currentModelSpec);
+
+    // Detect if a new add-on (or curtain style/color) was just selected & added
+    const newlyAddedAddonKey = detectNewlyAddedAddon(
+      prevAddonSnapshotRef.current,
+      modelState,
+      config?.addons
+    );
+    prevAddonSnapshotRef.current = createAddonStateSnapshot(modelState, config?.addons);
+
+    let effectiveRoofRemoved = latestRoofRemovedRef.current;
+    let effectiveRoofLift = latestRoofLiftRef.current;
+    let effectiveCutaway = latestCutawayRef.current;
+
+    if (newlyAddedAddonKey) {
+      const subgroupBounds = measureSubgroupBounds(homeModel);
+      const focus = computeAddonCameraFocus(
+        newlyAddedAddonKey,
+        modelState,
+        homeModel,
+        currentModelSpec,
+        subgroupBounds,
+        config?.addons
+      );
+
+      // Ensure roof visibility matches what the focused add-on needs
+      if (focus.requiresRoofVisible) {
+        if (effectiveRoofRemoved) {
+          effectiveRoofRemoved = false;
+          if (onRoofRemovedToggle) {
+            onRoofRemovedToggle();
+          } else {
+            setLocalRoofRemoved(false);
+          }
+        }
+        if (effectiveRoofLift > 0) {
+          effectiveRoofLift = 0;
+          onRoofLiftChange(0);
+        }
+      } else if (focus.requiresRoofOpen && !effectiveRoofRemoved) {
+        effectiveRoofRemoved = true;
+        if (onRoofRemovedToggle) {
+          onRoofRemovedToggle();
+        } else {
+          setLocalRoofRemoved(true);
+        }
+      }
+
+      // Ensure front cutaway state reveals interior add-ons or keeps exterior front fixtures intact
+      if (focus.requiresCutaway && !effectiveCutaway) {
+        effectiveCutaway = true;
+        onCutawayModeToggle?.(true);
+      } else if (!focus.requiresCutaway && effectiveCutaway) {
+        effectiveCutaway = false;
+        onCutawayModeToggle?.(false);
+      }
+
+      // If inside Expandable first-person walkthrough (maxDistance clamped to 0.30), exit cleanly so OrbitControls zooms freely to item
+      if (isExpandableInsideWalkRef.current) {
+        skipNextPerspectiveSnapRef.current = true;
+        onPerspectiveChange(focus.requiresCutaway ? 'sectional-cutaway' : 'exterior-iso');
+      }
+
+      if (autoRotateRef.current) {
+        autoRotateRef.current = false;
+        if (controlsRef.current) {
+          controlsRef.current.autoRotate = false;
+        }
+        setAutoRotate(false);
+      }
+
+      targetCamPosRef.current.copy(focus.camPos);
+      targetLookAtRef.current.copy(focus.lookAt);
+      isTransitioningRef.current = true;
+    }
+
     optimizeBuiltHomeModelForViewer(homeModel, materials);
     // Apply current roof and cutaway states immediately upon building
-    homeModel.roofGroup.visible = !isRoofRemoved;
+    homeModel.roofGroup.visible = !effectiveRoofRemoved;
     homeModel.roofGroup.traverse((child) => {
-      child.visible = !isRoofRemoved;
+      child.visible = !effectiveRoofRemoved;
     });
-    if (!isRoofRemoved) {
-      homeModel.roofGroup.position.y = (roofLiftPercent / 100) * 2.5;
+    if (!effectiveRoofRemoved) {
+      homeModel.roofGroup.position.y = (effectiveRoofLift / 100) * 2.5;
     }
-    if (cutawayMode) {
+    if (effectiveCutaway) {
       homeModel.frontWallGroup.position.y = -2.2;
       homeModel.frontWallGroup.visible = false;
     }

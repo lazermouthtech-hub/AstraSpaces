@@ -105,6 +105,7 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
     customization?.addonsList?.some((a) => a.toLowerCase().includes('solar'));
 
   const hasTvConsole = Boolean(customization?.hasTvConsole);
+  const hasLivingSofa = Boolean(customization?.hasLivingSofa);
 
   // Blueprint theme classes
   const isBlueprint = drawingStyle === 'blueprint-blue';
@@ -1224,9 +1225,22 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
             <text x={sx + sw * 0.135} y={sy + sh / 2} textAnchor="middle" fontSize="12" fontWeight="bold" fill={textColor}>BEDROOM 1</text>
             <rect x={sx + sw * 0.282} y={sy + 10} width={116} height={110} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.5" />
             <text x={sx + sw * 0.282 + 58} y={sy + 70} textAnchor="middle" fontSize="9" fontWeight="bold" fill={textColor}>TOILET &amp; BATH</text>
-            <rect x={sx + sw * 0.49} y={sy + 10} width={140} height={50} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.2" />
-            <text x={sx + sw * 0.49 + 70} y={sy + 39} textAnchor="middle" fontSize="8" fontWeight="bold" fill={textColor}>GALLEY KITCHEN</text>
-            <text x={sx + sw * 0.50} y={sy + sh - 50} textAnchor="middle" fontSize="10" fontWeight="bold" fill={strokeHighlight}>FOYER &amp; LOUNGE</text>
+            <rect x={sx + sw * 0.282 + 120} y={sy + 10} width={132} height={50} fill={fillWall} stroke={strokeSecondary} strokeWidth="1.2" />
+            <text x={sx + sw * 0.282 + 186} y={sy + 39} textAnchor="middle" fontSize="8" fontWeight="bold" fill={textColor}>GALLEY KITCHEN</text>
+            <text x={sx + sw * 0.56} y={sy + sh - 50} textAnchor="middle" fontSize="10" fontWeight="bold" fill={strokeHighlight}>FOYER &amp; LOUNGE</text>
+            {hasLivingSofa && (
+              <g>
+                <rect x={sx + sw * 0.282 + 258} y={sy + 44} width="38" height="114" rx="4" fill={fillWall} stroke={strokeSecondary} strokeWidth="1.2" />
+                <line x1={sx + sw * 0.282 + 266} y1={sy + 48} x2={sx + sw * 0.282 + 266} y2={sy + 154} stroke={strokeSecondary} strokeWidth="1" />
+                <text x={sx + sw * 0.282 + 281} y={sy + 104} textAnchor="middle" fontSize="7" fontWeight="bold" fill={textColor} transform={`rotate(90 ${sx + sw * 0.282 + 281} ${sy + 104})`}>SOFA</text>
+              </g>
+            )}
+            {hasTvConsole && (
+              <g>
+                <rect x={sx + sw * 0.725 - 12} y={sy + 26} width="10" height="76" rx="1.5" fill="#b07d4f" stroke={strokeMain} strokeWidth="1" />
+                <rect x={sx + sw * 0.725 - 5} y={sy + 32} width="3.5" height="64" rx="0.8" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
+              </g>
+            )}
             <line x1={sx + sw * 0.725} y1={sy} x2={sx + sw * 0.725} y2={sy + sh} stroke={strokeStructural} strokeWidth="3" />
             <text x={sx + sw * 0.86} y={sy + sh / 2} textAnchor="middle" fontSize="12" fontWeight="bold" fill={textColor}>BEDROOM 2</text>
           </g>
@@ -1235,8 +1249,8 @@ export const ProductLineDrawing: React.FC<ProductLineDrawingProps> = ({
             {(() => {
               const partX = sx + sw * (isContainer40ft ? 0.275 : 0.40);
               const bathW = isContainer40ft ? 116 : 148;
-              const kitchenX = sx + sw * (isContainer40ft ? 0.50 : 0.695);
-              const kitchenW = isContainer40ft ? 160 : 146;
+              const kitchenX = isContainer40ft ? partX + 124 : sx + sw * 0.695;
+              const kitchenW = isContainer40ft ? 140 : 146;
               return (
                 <>
                   <line x1={partX} y1={sy} x2={partX} y2={sy + sh} stroke={strokeStructural} strokeWidth="3" />
