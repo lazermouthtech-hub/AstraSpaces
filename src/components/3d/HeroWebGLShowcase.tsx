@@ -58,6 +58,8 @@ const _tmpQuat = new THREE.Quaternion();
 const _tmpScale = new THREE.Vector3();
 const _pergolaBox = new THREE.Box3();
 const _modelAlignBox = new THREE.Box3();
+const _outgoingAlignBox = new THREE.Box3();
+const _outgoingSizeVec = new THREE.Vector3();
 
 export type HeroCameraPreset = 'showcase' | 'front' | 'interior' | 'aerial';
 
@@ -974,6 +976,39 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
   const rightPlanterRef = useRef<THREE.Group | null>(null);
   const contactShadowRef = useRef<THREE.Mesh | null>(null);
   const prevModelIdRef = useRef<string | null>(null);
+  const prevBuiltModelIdRef = useRef<string | null>(null);
+  const outgoingModelRef = useRef<BuiltHomeModel | null>(null);
+  const currentStageMetricsRef = useRef<{
+    restPos: THREE.Vector3;
+    planterX: number;
+    planterZ: number;
+    shadowCenter: THREE.Vector3;
+    shadowScale: THREE.Vector2;
+  }>({
+    restPos: new THREE.Vector3(0, 0.04, 1.85),
+    planterX: 5.2,
+    planterZ: 4.9,
+    shadowCenter: new THREE.Vector3(0, 0.0408, 1.85),
+    shadowScale: new THREE.Vector2(1, 1),
+  });
+  const houseSlideRef = useRef<{
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    slideDir: THREE.Vector3;
+    outgoingStart: THREE.Vector3;
+    outgoingEnd: THREE.Vector3;
+    incomingStart: THREE.Vector3;
+    incomingRest: THREE.Vector3;
+    oldPlanterX: number;
+    oldPlanterZ: number;
+    newPlanterX: number;
+    newPlanterZ: number;
+    oldShadowCenter: THREE.Vector3;
+    oldShadowScale: THREE.Vector2;
+    newShadowCenter: THREE.Vector3;
+    newShadowScale: THREE.Vector2;
+  } | null>(null);
 
   // Mutable animation target refs (avoid tearing down WebGL on React UI changes)
   const roofLiftTargetRef = useRef<number>(0);
@@ -1533,6 +1568,18 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
             inst.setMatrixAt(i, _tmpMat4);
           }
         }
+      } else if (inst.count === 12) {
+        let modified = false;
+        for (let i = 0; i < inst.count; i++) {
+          inst.getMatrixAt(i, _tmpMat4);
+          _tmpMat4.decompose(_tmpPos, _tmpQuat, _tmpScale);
+          if (_tmpPos.x > 6.5 && _tmpPos.z > -11.6) {
+            _tmpPos.z = -12.2 - (i % 3) * 0.85;
+            modified = true;
+            _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+            inst.setMatrixAt(i, _tmpMat4);
+          }
+        }
         if (modified) {
           inst.instanceMatrix.needsUpdate = true;
           inst.computeBoundingSphere();
@@ -1715,6 +1762,78 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
           );
           homeModelRef.current.frontWallGroup.position.z = wallCutawayCurrentRef.current;
           homeModelRef.current.frontWallGroup.visible = wallCutawayCurrentRef.current < 1.75;
+          shadowDirtyRef.current = true;
+        }
+      }
+
+      // Seamless Right-to-Left Architectural House Switch Slide
+      const activeSlide = houseSlideRef.current;
+      let isSlidingHouse = false;
+      if (activeSlide && activeSlide.active) {
+        isSlidingHouse = true;
+        activeSlide.elapsed += delta;
+        const rawT = THREE.MathUtils.clamp(activeSlide.elapsed / activeSlide.duration, 0, 1);
+        const shaped = Math.pow(rawT, 0.85);
+        const eased = shaped * shaped * (3 - 2 * shaped);
+
+        if (outgoingModelRef.current) {
+          outgoingModelRef.current.rootGroup.position.lerpVectors(
+            activeSlide.outgoingStart,
+            activeSlide.outgoingEnd,
+            eased
+          );
+        }
+        if (homeModelRef.current) {
+          homeModelRef.current.rootGroup.position.lerpVectors(
+            activeSlide.incomingStart,
+            activeSlide.incomingRest,
+            eased
+          );
+        }
+
+        const pX = THREE.MathUtils.lerp(activeSlide.oldPlanterX, activeSlide.newPlanterX, eased);
+        const pZ = THREE.MathUtils.lerp(activeSlide.oldPlanterZ, activeSlide.newPlanterZ, eased);
+        if (leftPlanterRef.current) {
+          leftPlanterRef.current.position.set(-pX, 0.04, pZ);
+        }
+        if (rightPlanterRef.current) {
+          rightPlanterRef.current.position.set(pX, 0.04, pZ);
+        }
+        if (contactShadowRef.current) {
+          contactShadowRef.current.position.lerpVectors(
+            activeSlide.oldShadowCenter,
+            activeSlide.newShadowCenter,
+            eased
+          );
+          contactShadowRef.current.scale.set(
+            THREE.MathUtils.lerp(activeSlide.oldShadowScale.x, activeSlide.newShadowScale.x, eased),
+            THREE.MathUtils.lerp(activeSlide.oldShadowScale.y, activeSlide.newShadowScale.y, eased),
+            1
+          );
+          const shadowMat = contactShadowRef.current.material as THREE.MeshBasicMaterial;
+          if (shadowMat) {
+            shadowMat.opacity = 0.44 * (1 - 0.65 * Math.sin(Math.PI * eased));
+          }
+        }
+
+        shadowDirtyRef.current = true;
+
+        if (rawT >= 1) {
+          if (homeModelRef.current) {
+            homeModelRef.current.rootGroup.position.copy(activeSlide.incomingRest);
+          }
+          if (outgoingModelRef.current) {
+            scene.remove(outgoingModelRef.current.rootGroup);
+            disposeObjectTree(outgoingModelRef.current.rootGroup);
+            outgoingModelRef.current = null;
+          }
+          if (contactShadowRef.current) {
+            const shadowMat = contactShadowRef.current.material as THREE.MeshBasicMaterial;
+            if (shadowMat) shadowMat.opacity = 0.44;
+          }
+          activeSlide.active = false;
+          houseSlideRef.current = null;
+          isSlidingHouse = false;
           shadowDirtyRef.current = true;
         }
       }
@@ -1987,6 +2106,7 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       const keepAnimating =
         isPointerActive ||
         isCameraGlidingRef.current ||
+        isSlidingHouse ||
         hasActiveDamping ||
         camTravel > 0.00025 ||
         (autoRotateRef.current && !isSoftwareGl) ||
@@ -2017,6 +2137,12 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
         disposeObjectTree(homeModelRef.current.rootGroup);
         homeModelRef.current = null;
       }
+      if (outgoingModelRef.current) {
+        scene.remove(outgoingModelRef.current.rootGroup);
+        disposeObjectTree(outgoingModelRef.current.rootGroup);
+        outgoingModelRef.current = null;
+      }
+      houseSlideRef.current = null;
       wallMaterialsRef.current = null;
       pergolaLightRef.current = null;
       xrayGroupRef.current = null;
@@ -2046,7 +2172,13 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     const scene = sceneRef.current;
     if (!scene) return;
 
-    if (homeModelRef.current) {
+    const nextModelId = String(modelState.modelId || '');
+    const isModelSwitch =
+      prevBuiltModelIdRef.current !== null &&
+      prevBuiltModelIdRef.current !== nextModelId &&
+      Boolean(homeModelRef.current);
+
+    if (!isModelSwitch && homeModelRef.current) {
       scene.remove(homeModelRef.current.rootGroup);
       disposeObjectTree(homeModelRef.current.rootGroup);
       homeModelRef.current = null;
@@ -2168,20 +2300,16 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
     const spanZ = worldMaxZ - worldMinZ;
     const planterX = THREE.MathUtils.clamp(Math.max(4.4, halfSpanX + 0.95), 4.4, 7.15);
     const planterZ = THREE.MathUtils.clamp(worldMaxZ - 1.35, 2.2, 7.4);
-    if (leftPlanterRef.current) {
-      leftPlanterRef.current.position.set(-planterX, 0.04, planterZ);
-    }
-    if (rightPlanterRef.current) {
-      rightPlanterRef.current.position.set(planterX, 0.04, planterZ);
-    }
-    if (contactShadowRef.current) {
-      contactShadowRef.current.position.set(
-        (worldMinX + worldMaxX) * 0.5,
-        0.0408,
-        (worldMinZ + worldMaxZ) * 0.5
-      );
-      contactShadowRef.current.scale.set((halfSpanX * 2 + 1.4) / 12.2, (spanZ + 1.4) / 12.6, 1);
-    }
+    const nextRestPos = new THREE.Vector3(restOffsetX, restOffsetY, restOffsetZ);
+    const nextShadowCenter = new THREE.Vector3(
+      (worldMinX + worldMaxX) * 0.5,
+      0.0408,
+      (worldMinZ + worldMaxZ) * 0.5
+    );
+    const nextShadowScale = new THREE.Vector2(
+      (halfSpanX * 2 + 1.4) / 12.2,
+      (spanZ + 1.4) / 12.6
+    );
 
     // Let real directional sunlight stream through window glass onto interior floors while opaque walls & pergola louvers cast crisp shadows
     built.rootGroup.traverse((obj) => {
@@ -2207,6 +2335,118 @@ export const HeroWebGLShowcase: React.FC<HeroWebGLShowcaseProps> = ({
       }
       pt.color.set('#ffe4b5');
     });
+
+    if (isModelSwitch && homeModelRef.current) {
+      // Promote existing visible house to outgoing and slide seamlessly from screen-right to screen-left
+      if (outgoingModelRef.current) {
+        scene.remove(outgoingModelRef.current.rootGroup);
+        disposeObjectTree(outgoingModelRef.current.rootGroup);
+        outgoingModelRef.current = null;
+      }
+      const previousHome = homeModelRef.current;
+      outgoingModelRef.current = previousHome;
+      xrayGroupRef.current = null;
+
+      // Screen-right unit vector on XZ ground plane based on active camera azimuth
+      const slideDir = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (cam && ctrl) {
+        const fx = ctrl.target.x - cam.position.x;
+        const fz = ctrl.target.z - cam.position.z;
+        const fLen = Math.hypot(fx, fz);
+        if (fLen > 1e-4) {
+          slideDir.set(-fz / fLen, 0, fx / fLen);
+        }
+      }
+
+      previousHome.rootGroup.updateMatrixWorld(true);
+      _outgoingAlignBox.setFromObject(previousHome.rootGroup);
+      _outgoingAlignBox.getSize(_outgoingSizeVec);
+      const oldProjSpan =
+        _outgoingSizeVec.x * Math.abs(slideDir.x) + _outgoingSizeVec.z * Math.abs(slideDir.z);
+      const newProjSpan =
+        (worldMaxX - worldMinX) * Math.abs(slideDir.x) + spanZ * Math.abs(slideDir.z);
+
+      const mountEl = canvasMountRef.current;
+      const viewAspect =
+        mountEl && mountEl.clientHeight > 0 ? mountEl.clientWidth / mountEl.clientHeight : 1.75;
+      const currentCamDist = cam && ctrl ? cam.position.distanceTo(ctrl.target) : 16.5;
+      const plannedCamDist = targetCamPosRef.current.distanceTo(targetLookAtRef.current);
+      const effectiveCamDist = Math.max(currentCamDist, plannedCamDist, 12);
+      const viewHalfSpan =
+        effectiveCamDist *
+        Math.tan(THREE.MathUtils.degToRad((cam?.fov || 38) * 0.5)) *
+        viewAspect;
+
+      const exitDistLeft = viewHalfSpan * 1.28 + oldProjSpan * 0.58 + 1.2;
+      const enterDistRight = viewHalfSpan * 0.96 + newProjSpan * 0.58 + 1.2;
+      const slideDist = Math.max(
+        exitDistLeft,
+        enterDistRight,
+        (oldProjSpan + newProjSpan) * 0.58 + 3.2
+      );
+
+      const prevMetrics = currentStageMetricsRef.current;
+      const outgoingStart = previousHome.rootGroup.position.clone();
+      const outgoingEnd = prevMetrics.restPos.clone().addScaledVector(slideDir, -slideDist);
+      const incomingStart = nextRestPos.clone().addScaledVector(slideDir, slideDist);
+
+      built.rootGroup.position.copy(incomingStart);
+
+      houseSlideRef.current = {
+        active: true,
+        elapsed: 0,
+        duration: 0.78,
+        slideDir,
+        outgoingStart,
+        outgoingEnd,
+        incomingStart,
+        incomingRest: nextRestPos.clone(),
+        oldPlanterX: prevMetrics.planterX,
+        oldPlanterZ: prevMetrics.planterZ,
+        newPlanterX: planterX,
+        newPlanterZ: planterZ,
+        oldShadowCenter: prevMetrics.shadowCenter.clone(),
+        oldShadowScale: prevMetrics.shadowScale.clone(),
+        newShadowCenter: nextShadowCenter.clone(),
+        newShadowScale: nextShadowScale.clone(),
+      };
+    } else {
+      // Preserve active slide transform if same house was rebuilt (e.g., patio/finish toggle mid-slide)
+      if (houseSlideRef.current?.active) {
+        const s = houseSlideRef.current;
+        const rawT = THREE.MathUtils.clamp(s.elapsed / s.duration, 0, 1);
+        const shaped = Math.pow(rawT, 0.85);
+        const eased = shaped * shaped * (3 - 2 * shaped);
+        s.incomingRest.copy(nextRestPos);
+        s.newPlanterX = planterX;
+        s.newPlanterZ = planterZ;
+        s.newShadowCenter.copy(nextShadowCenter);
+        s.newShadowScale.copy(nextShadowScale);
+        built.rootGroup.position.lerpVectors(s.incomingStart, s.incomingRest, eased);
+      } else {
+        if (leftPlanterRef.current) {
+          leftPlanterRef.current.position.set(-planterX, 0.04, planterZ);
+        }
+        if (rightPlanterRef.current) {
+          rightPlanterRef.current.position.set(planterX, 0.04, planterZ);
+        }
+        if (contactShadowRef.current) {
+          contactShadowRef.current.position.copy(nextShadowCenter);
+          contactShadowRef.current.scale.set(nextShadowScale.x, nextShadowScale.y, 1);
+        }
+      }
+    }
+
+    currentStageMetricsRef.current = {
+      restPos: nextRestPos,
+      planterX,
+      planterZ,
+      shadowCenter: nextShadowCenter,
+      shadowScale: nextShadowScale,
+    };
+    prevBuiltModelIdRef.current = nextModelId;
 
     homeModelRef.current = built;
     scene.add(built.rootGroup);

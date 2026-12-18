@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, startTransition } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Home,
@@ -68,6 +68,11 @@ import { updateCurrentUserProfile } from '../utils/authManager';
 import { CustomerProgressTracker } from '../components/dashboard/CustomerProgressTracker';
 import { SpecSheetModal } from '../components/SpecSheetModal';
 import { UnifiedAuthCard } from '../components/UnifiedAuthCard';
+import {
+  getCachedModelSnapshot,
+  getModelSnapshotKey,
+  requestModelSnapshot,
+} from '../utils/modelSnapshotRenderer';
 
 export default function UserDashboard() {
   const navigate = useNavigate();
@@ -89,6 +94,8 @@ export default function UserDashboard() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [activeSpecSheetData, setActiveSpecSheetData] = useState<{ state: CustomizationState; totalPrice: number } | null>(null);
   const [copiedShareKey, setCopiedShareKey] = useState<string | null>(null);
+  const [modelSnapshots, setModelSnapshots] = useState<Record<string, string>>({});
+  const [failedSnapshots, setFailedSnapshots] = useState<Record<string, boolean>>({});
 
   const paymentPlansCfg = React.useMemo(
     () => mergePaymentPlansConfig(config.paymentPlans),
@@ -362,6 +369,47 @@ export default function UserDashboard() {
       return true;
     });
   }, [availableHouseModels, houseSeriesFilter]);
+
+  useEffect(() => {
+    if (activeTab !== 'models') return;
+    let isCancelled = false;
+
+    const initialCached: Record<string, string> = {};
+    filteredHouseModels.forEach((model: any) => {
+      const key = getModelSnapshotKey(model);
+      const cached = getCachedModelSnapshot(model);
+      if (cached) {
+        initialCached[key] = cached;
+      }
+    });
+    if (Object.keys(initialCached).length > 0) {
+      setModelSnapshots((prev) => ({ ...initialCached, ...prev }));
+    }
+
+    filteredHouseModels.forEach((model: any) => {
+      const key = getModelSnapshotKey(model);
+      if (initialCached[key]) return;
+      void requestModelSnapshot(model).then((dataUrl) => {
+        if (isCancelled) return;
+        if (!dataUrl) {
+          startTransition(() => {
+            setFailedSnapshots((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+          });
+          return;
+        }
+        startTransition(() => {
+          setModelSnapshots((prev) => {
+            if (prev[key] === dataUrl) return prev;
+            return { ...prev, [key]: dataUrl };
+          });
+        });
+      });
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeTab, filteredHouseModels]);
 
   // Rename modal / inline state
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -1094,6 +1142,12 @@ export default function UserDashboard() {
                       label: model.series?.toUpperCase() || 'MODULAR HOUSE',
                     };
 
+                    const snapshotKey = getModelSnapshotKey(model);
+                    const snapshotUrl = modelSnapshots[snapshotKey] || getCachedModelSnapshot(model);
+                    const displayImageUrl =
+                      snapshotUrl ||
+                      (failedSnapshots[snapshotKey] ? model.image || model.gallery?.[0] : undefined);
+
                     return (
                       <div
                         key={model.id}
@@ -1101,17 +1155,30 @@ export default function UserDashboard() {
                       >
                         <div>
                           {/* Image Preview Container */}
-                          <div className="relative aspect-16/10 bg-gray-100 overflow-hidden border-b border-gray-100">
-                            {(model.image || model.gallery?.[0]) ? (
+                          <div className="relative aspect-16/10 bg-[#f4f6fa] overflow-hidden border-b border-gray-100">
+                            {displayImageUrl ? (
                               <img
-                                src={model.image || model.gallery?.[0]}
-                                alt={model.name}
+                                src={displayImageUrl}
+                                alt={`${model.name} 3D design`}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                onError={(e) => {
-                                  (e.target as HTMLElement).style.display = 'none';
+                                onError={() => {
+                                  setFailedSnapshots((prev) =>
+                                    prev[snapshotKey] ? prev : { ...prev, [snapshotKey]: true }
+                                  );
                                 }}
                               />
-                            ) : null}
+                            ) : failedSnapshots[snapshotKey] ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-[#f4f6fa] text-gray-500 px-4 text-center">
+                                <Box className="w-8 h-8 text-orange-500/80 mb-1.5" />
+                                <span className="text-xs font-bold text-gray-700">{model.name}</span>
+                              </div>
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-[#f4f6fa]">
+                                <div className="w-7 h-7 rounded-full border-2 border-gray-200 border-t-orange-500 animate-spin" />
+                              </div>
+                            )}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/10 pointer-events-none" />
 
                             {/* Badges on top */}

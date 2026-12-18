@@ -8,7 +8,7 @@ const RENDER_WIDTH_HW = 540;
 const RENDER_HEIGHT_HW = 338;
 const RENDER_WIDTH_SW = 420;
 const RENDER_HEIGHT_SW = 262;
-const SESSION_CACHE_PREFIX = '10apples_model_snap_v1_';
+const SESSION_CACHE_PREFIX = '10apples_model_snap_v2_';
 
 // Scratch math vectors/boxes (zero per-model heap churn)
 const _corner = new THREE.Vector3();
@@ -458,6 +458,7 @@ async function processSnapshotQueue() {
 
   let renderer: THREE.WebGLRenderer | null = null;
   let sharedMaterials: MaterialLibrary | null = null;
+  let sharedContainerMaterials: MaterialLibrary | null = null;
   let shadowMesh: THREE.Mesh | null = null;
   let shadowGeo: THREE.PlaneGeometry | null = null;
   let shadowMat: THREE.MeshBasicMaterial | null = null;
@@ -562,10 +563,40 @@ async function processSnapshotQueue() {
 
       let dataUrl: string | null = null;
       let builtRoot: THREE.Object3D | null = null;
+      let activeProtectedMaterials = protectedMaterials;
 
       try {
         const modelState = buildCanonicalModelState(job.modelSpec.id);
-        const built = buildHomeModel(modelState, sharedMaterials, 'daylight', job.modelSpec);
+        const isContainerJob =
+          job.modelSpec.series === 'shipping-container' ||
+          String(job.modelSpec.id).includes('shipping-container');
+        let jobMaterials = sharedMaterials;
+        if (isContainerJob) {
+          if (!sharedContainerMaterials) {
+            sharedContainerMaterials = createMaterialLibrary(
+              buildCanonicalModelState('shipping-container-20ft'),
+              'daylight',
+              null
+            );
+            if (sharedContainerMaterials.glassMaterial) {
+              const cgm = sharedContainerMaterials.glassMaterial;
+              cgm.transmission = 0;
+              cgm.transparent = true;
+              cgm.opacity = 0.44;
+              cgm.color.set('#b8d9f2');
+              cgm.roughness = 0.08;
+              cgm.metalness = 0.14;
+              cgm.clearcoat = 0.65;
+              cgm.clearcoatRoughness = 0.05;
+              cgm.reflectivity = 0.92;
+              cgm.needsUpdate = true;
+            }
+            const containerProtected = collectProtectedMaterials(sharedContainerMaterials);
+            containerProtected.forEach((m) => protectedMaterials.add(m));
+          }
+          jobMaterials = sharedContainerMaterials;
+        }
+        const built = buildHomeModel(modelState, jobMaterials, 'daylight', job.modelSpec);
         builtRoot = built.rootGroup;
 
         // Strip dynamic interior PointLights during daylight exterior studio snaps so Three.js
@@ -633,7 +664,7 @@ async function processSnapshotQueue() {
       } finally {
         if (builtRoot) {
           scene.remove(builtRoot);
-          disposeObjectTree(builtRoot, protectedMaterials);
+          disposeObjectTree(builtRoot, activeProtectedMaterials);
         }
       }
 
@@ -655,6 +686,10 @@ async function processSnapshotQueue() {
     if (sharedMaterials) {
       disposeMaterialLibrary(sharedMaterials);
       sharedMaterials = null;
+    }
+    if (sharedContainerMaterials) {
+      disposeMaterialLibrary(sharedContainerMaterials);
+      sharedContainerMaterials = null;
     }
     if (shadowGeo) shadowGeo.dispose();
     if (shadowTex) shadowTex.dispose();
@@ -695,7 +730,7 @@ export function requestModelSnapshot(modelSpec: ModelSpecification): Promise<str
         const cachedNow = getCachedModelSnapshot(modelSpec);
         finish(cachedNow || renderFallbackArchitecturalPreview(modelSpec));
       }
-    }, 9000);
+    }, 20000);
 
     jobQueue.push({
       cacheKey,

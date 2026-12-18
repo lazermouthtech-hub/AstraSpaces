@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CustomizationState } from '../../types';
 import { MaterialLibrary } from './materials';
+import { buildRealisticBed } from './realisticBed';
 
 export interface ExpandableInteriorParams {
   expandableWidth: number;
@@ -130,74 +131,30 @@ export function buildExpandableInterior(params: ExpandableInteriorParams): void 
   };
 
   const createBed = (centerX: number, centerZ: number, rotY = 0, isLarge = false) => {
-    const bedGroup = new THREE.Group();
-    bedGroup.position.set(centerX, floorY, centerZ);
-    bedGroup.rotation.y = rotY;
-
     const bedL = 2.0;
     const bedW = isLarge ? 1.60 : 1.45;
-
-    // Bed Platform Frame
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(bedW, 0.22, bedL),
-      materials.sofaWoodFrameMaterial || materials.chassisMaterial
-    );
-    frame.position.set(0, 0.11, 0);
-    frame.castShadow = true;
-    bedGroup.add(frame);
-
-    // Luxury Mattress
-    const mattress = new THREE.Mesh(
-      new THREE.BoxGeometry(bedW - 0.06, 0.22, bedL - 0.06),
-      materials.bedLinenMaterial
-    );
-    mattress.position.set(0, 0.22 + 0.11, 0);
-    bedGroup.add(mattress);
-
-    // Duvet / Quilt
-    const duvet = new THREE.Mesh(
-      new THREE.BoxGeometry(bedW - 0.04, 0.12, (bedL - 0.06) * 0.72),
-      materials.bedDuvetMaterial
-    );
-    duvet.position.set(0, 0.44 + 0.06, (bedL * 0.14));
-    bedGroup.add(duvet);
-
-    // Pillows
-    [-bedW * 0.25, bedW * 0.25].forEach((px) => {
-      const pillow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.50, 0.12, 0.36),
-        materials.bedLinenMaterial
-      );
-      pillow.position.set(px, 0.48, -bedL / 2 + 0.28);
-      bedGroup.add(pillow);
+    const normRot = Math.atan2(Math.sin(rotY), Math.cos(rotY));
+    const facing: 'east' | 'west' | 'south' | 'north' =
+      Math.abs(normRot - Math.PI / 2) < 0.3
+        ? 'east'
+        : Math.abs(normRot + Math.PI / 2) < 0.3
+        ? 'west'
+        : Math.abs(normRot) > 2.5
+        ? 'north'
+        : 'south';
+    buildRealisticBed(interiorGroup, materials, {
+      cx: centerX,
+      floorY,
+      cz: centerZ,
+      bedW,
+      bedL,
+      facing,
+      nightstandLeft: true,
+      nightstandRight: false,
+      nightstandSize: 0.34,
+      nightstandStyle: 'standing',
+      headboardHeight: 1.02,
     });
-
-    // Nightstand with Table Lamp
-    const nightstandX = -bedW / 2 - 0.26;
-    const nightstandZ = -bedL / 2 + 0.30;
-    const stand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.40, 0.42, 0.40),
-      materials.nightstandWoodMaterial || materials.cabinetMaterial
-    );
-    stand.position.set(nightstandX, 0.21, nightstandZ);
-    stand.castShadow = true;
-    bedGroup.add(stand);
-
-    const lampBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.08, 0.02, 12),
-      handleMat
-    );
-    lampBase.position.set(nightstandX, 0.43, nightstandZ);
-    bedGroup.add(lampBase);
-
-    const lampShade = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.12, 0.18, 16),
-      materials.lampGlowMaterial || materials.ledStripMaterial
-    );
-    lampShade.position.set(nightstandX, 0.54, nightstandZ);
-    bedGroup.add(lampShade);
-
-    interiorGroup.add(bedGroup);
   };
 
   const createWardrobe = (centerX: number, centerZ: number, rotY = 0, width = 0.90) => {

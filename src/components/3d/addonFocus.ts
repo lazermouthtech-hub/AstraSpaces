@@ -330,9 +330,19 @@ export function computeAddonCameraFocus(
 
   if (addonKey === 'hasSmartDoorLock') {
     const doorZ = effectiveDepth / 2;
-    const doorX = series === 'space-capsule' ? -length * 0.22 : series === 'folding' ? -0.9 : 0;
-    const target = new THREE.Vector3(doorX + 0.12, 1.25, doorZ + 0.04);
-    const cam = new THREE.Vector3(doorX + 0.55, 1.48, doorZ + 1.95);
+    const doorX =
+      series === 'shipping-container'
+        ? modelId.includes('40ft')
+          ? -0.10
+          : 0.30
+        : series === 'space-capsule'
+        ? -length * 0.22
+        : series === 'folding'
+        ? -0.9
+        : 0;
+    const lockY = series === 'shipping-container' ? 1.40 : 1.25;
+    const target = new THREE.Vector3(doorX + 0.08, lockY, doorZ + 0.02);
+    const cam = new THREE.Vector3(doorX + 0.45, lockY + 0.14, doorZ + 1.75);
     return finalizeFocus(cam, target, { requiresCutaway: false, requiresRoofVisible: true });
   }
 
@@ -398,10 +408,47 @@ export function computeAddonCameraFocus(
     }
 
     if (addonKey === 'hasWardrobe') {
-      const wrX = (plan === 'container-2bed-split' ? westPartX : partX) - 0.24;
+      if (plan === 'container-base-shell') {
+        const cw = resolveContainerWindowsConfig(state);
+        const hasBathWanted = state.hasLuxuryBathPod !== false;
+        const hasKitchenWanted = state.hasKitchenetteModule !== false;
+        const bathW = is40ft ? 1.30 : 1.24;
+        const bathOuterRightX = cLeftX + bathW + cWallT / 2;
+        const contKitchenEndX = !hasKitchenWanted
+          ? bathOuterRightX
+          : is40ft
+          ? (hasBathWanted ? bathOuterRightX + 0.008 + 2.42 : -3.18)
+          : (hasBathWanted ? bathOuterRightX + 0.008 + 1.78 : -0.95);
+
+        if (hasBathWanted) {
+          if (cw.sideLeft === 'none' || (!is40ft && Boolean(state.hasLuxuryBedSuite))) {
+            const target = new THREE.Vector3(cLeftX + 0.19, 1.12, 0.65);
+            return finalizeFocus(
+              new THREE.Vector3(cLeftX + 1.85, 1.48, cFrontZ + 1.55),
+              target,
+              { requiresCutaway: true, requiresRoofVisible: false }
+            );
+          }
+          const wrX = is40ft ? contKitchenEndX + 0.65 : contKitchenEndX + 0.56;
+          const target = new THREE.Vector3(wrX, 1.12, cRearZ + 0.20);
+          return finalizeFocus(
+            new THREE.Vector3(wrX + 0.22, 1.50, closeFrontCamZ),
+            target,
+            { requiresCutaway: true, requiresRoofVisible: false }
+          );
+        }
+        const target = new THREE.Vector3(cLeftX + 0.20, 1.12, cRearZ + 0.58);
+        return finalizeFocus(
+          new THREE.Vector3(cLeftX + 1.85, 1.48, cFrontZ + 1.55),
+          target,
+          { requiresCutaway: true, requiresRoofVisible: false }
+        );
+      }
+
+      const wrX = (plan === 'container-2bed-split' ? westPartX : partX) - cWallT / 2 - 0.195;
       const wrZ = cRearZ + 0.52;
       return finalizeFocus(
-        new THREE.Vector3(wrX - 0.45, 1.52, closeFrontCamZ),
+        new THREE.Vector3(wrX - 1.05, 1.50, closeFrontCamZ),
         new THREE.Vector3(wrX, 1.12, wrZ),
         { requiresCutaway: true, requiresRoofVisible: false }
       );
@@ -425,6 +472,15 @@ export function computeAddonCameraFocus(
     }
 
     if (addonKey === 'hasTvConsole') {
+      if (plan === 'container-base-shell') {
+        const tvX = is40ft ? 1.85 : state.hasLuxuryBedSuite ? 2.47 : 2.05;
+        const target = new THREE.Vector3(tvX, 1.08, cRearZ + 0.12);
+        return finalizeFocus(
+          new THREE.Vector3(tvX + 0.22, 1.46, cFrontZ + 1.65),
+          target,
+          { requiresCutaway: true, requiresRoofVisible: false }
+        );
+      }
       if (plan === 'container-2bed-split') {
         const target = new THREE.Vector3(eastPartX - cWallT / 2 - 0.12, 1.14, -0.39);
         const cam = new THREE.Vector3(1.10, 1.48, cFrontZ + 1.75);
@@ -438,7 +494,7 @@ export function computeAddonCameraFocus(
           { requiresCutaway: true, requiresRoofVisible: false }
         );
       }
-      const hasBathWanted = plan !== 'container-base-shell' || state.hasLuxuryBathPod !== false;
+      const hasBathWanted = state.hasLuxuryBathPod !== false;
       const tvMountX = hasBathWanted ? partX + 1.24 + cWallT / 2 : partX + cWallT / 2;
       const target = new THREE.Vector3(tvMountX + 0.12, 1.12, -0.44);
       return finalizeFocus(
@@ -455,8 +511,17 @@ export function computeAddonCameraFocus(
         chairX = 1.88;
         chairZ = cRearZ + 0.44;
       } else if (plan === 'container-base-shell') {
-        chairX = is40ft ? (state.hasLuxuryBedSuite ? cRightX - 2.98 : cRightX - 0.44) : cRightX - 0.42;
-        chairZ = cRearZ + 0.42;
+        chairX = is40ft
+          ? state.hasLuxuryBedSuite
+            ? cRightX - 2.98
+            : cRightX - 0.44
+          : state.hasTvConsole && !state.hasLuxuryBedSuite
+          ? 1.12
+          : cRightX - 0.42;
+        chairZ =
+          !is40ft && state.hasTvConsole && state.hasLuxuryBedSuite
+            ? cRearZ + 0.96
+            : cRearZ + 0.42;
       } else if (is40ft) {
         chairX = cRightX - 0.56;
         chairZ = cRearZ + 0.52;
